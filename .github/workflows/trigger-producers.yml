@@ -1,0 +1,77 @@
+name: Trigger producer syncs
+
+# The three ksud producers (250965249/KernelSU, KernelSU-Next, SukiSU-Ultra)
+# run their own `auto-sync-build.yml` on their samsung branch with three daily
+# cron slots each. GitHub's scheduler has been silently dropping those slots on
+# this account since ~2026-11-25 (each producer's workflow header documents it:
+# whole days produced no run while the workflow stayed "active", and
+# workflow_dispatch intermittently 422s "Actions has been disabled"). That
+# froze latest-ksud and made GhostSam publish "no payload change" releases
+# while the real upstreams kept moving.
+#
+# GhostSam's own cron slots fire reliably on this account - every auto-*
+# release since 2026-12-04 came from one of them - so this workflow is the
+# one trusted clock: twice a day it presses each producer's documented run
+# button, a one-file push of `.github/ci-trigger` (the producer's
+# auto-sync-build.yml triggers on push.paths: .github/ci-trigger). A producer
+# run with behind=0 merely rebuilds and refreshes built_at, so pressing the
+# button unconditionally is cheap; a run with new upstream commits merges,
+# rebuilds and republishes latest-ksud.
+#
+# Requires repository secret PRODUCER_TOKEN: a PAT with contents read+write
+# access to .github/ci-trigger on all three producer repos. GITHUB_TOKEN
+# cannot write other repositories.
+#
+# Timing: the 03:30 UTC press finishes producer builds ~03:40, ahead of
+# GhostSam's 05:00 UTC auto-build slot; the 15:30 UTC press feeds the 21:00
+# UTC slot; the 01:00 UTC slot consumes the 15:30 batch. Every GhostSam
+# build therefore sees payloads at most ~10h old.
+
+on:
+  schedule:
+    - cron: "30 3 * * *"   # 11:30 Asia/Shanghai
+    - cron: "30 15 * * *"   # 23:30 Asia/Shanghai
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trigger-producers
+  cancel-in-progress: false
+
+jobs:
+  press:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Press the producer run buttons
+        env:
+          GH_TOKEN: ${{ secrets.PRODUCER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::PRODUCER_TOKEN secret is missing - add a PAT with contents read+write on the three producer repos (Settings > Secrets > Actions)"
+            exit 1
+          fi
+          stamp="$(date -u +%Y-%m-%dT%H:%MZ)"
+          producers="
+          250965249/KernelSU
+          250965249/KernelSU-Next
+          250965249/SukiSU-Ultra
+          "
+          for repo in $producers; do
+            branch="samsung"
+            sha="$(gh api "repos/$repo/contents/.github/ci-trigger?ref=$branch" --jq '.sha')"
+            content="$(printf 'run %s: scheduled producer refresh via GhostSam trigger-producers; bumping this file runs auto-sync-build.\n' "$stamp" | base64 -w0)"
+            if commit="$(gh api -X PUT "repos/$repo/contents/.github/ci-trigger" \
+                 -f message="ci: press the run button ($stamp)" \
+                 -f content="$content" \
+                 -f branch="$branch" \
+                 -f sha="$sha" \
+                 --jq '.commit.sha')"; then
+              echo "::notice::$repo button pressed: $commit"
+            else
+              echo "::warning::could not press $repo - its payload keeps the previous built_at"
+            fi
+          done
