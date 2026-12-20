@@ -1,1 +1,1 @@
-manual rerun 2026-12-20T11:00Z: pairing now accepts the UAPI-6 SukiSU manager for the UAPI-7 SukiSU kernel; publish today's release.
+manual rerun 2026-12-20T11:20Z: the diagnostic replay of run 192's inputs passes both verify_manager_apks and verify_manager_pairing, so retry the release.
