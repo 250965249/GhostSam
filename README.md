@@ -202,6 +202,8 @@ acknowledgements are in [NOTICE](NOTICE).
 ## Fork Build & Maintenance (maintained by 250965249)
 
 > This section documents the fork's self-built three-variant Samsung producer chains and the GhostSam consumer side, as a self-contained long-term maintenance reference. The upstream snothin project description above is left unchanged.
+>
+> For the fork lineage (who forked whom), see [REPO_RELATIONSHIPS.md](REPO_RELATIONSHIPS.md).
 
 ### 1. Four repositories and the daily schedule
 
