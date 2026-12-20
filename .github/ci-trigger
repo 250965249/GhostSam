@@ -1,1 +1,1 @@
-manual rerun 2026-12-20T10:35Z: SukiSU producer is caught up (behind_upstream=0 after porting the samsung delta to the post-#4099 syscall-hook API and to the BuiltZygisk-free submodule state); the stale gate should pass and today's release should publish.
+manual rerun 2026-12-20T11:00Z: pairing now accepts the UAPI-6 SukiSU manager for the UAPI-7 SukiSU kernel; publish today's release.
