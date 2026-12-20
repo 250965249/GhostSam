@@ -43,6 +43,11 @@ object Contract {
 
     const val LEGACY_ENV_NO_KSU = "GHOSTLOCK_NO_KSU"
 
+    /** Chain selector read by the native payload; only set for the UAR scheme. */
+    const val ENV_CHAIN = "GHOSTSAM_CHAIN"
+
+    const val CHAIN_UAR = "uar"
+
     /** Paths removed before staging (`rm -f`): stale same-size files bypass the write-size cache;
      *  leftover status/env can be mistaken for this run's result. */
     val STALE_FILES = listOf(

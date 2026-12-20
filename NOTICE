@@ -12,6 +12,11 @@ Z Fold8 families, plus an Android manager app (com.snothin.ghostsam).
 | jhash (Jenkins lookup3), via the Linux kernel                      | Bob Jenkins (public domain)   | public domain |
 | Tracefs slide oracle, pselect walk timing / stale-page handling    | polygraphene/CyberMeowfia     | Apache-2.0    |
 | ksud, ksud-next (prebuilt binaries bundled in the app assets only) | tiann/KernelSU, KernelSU-Next | GPL-2.0       |
+| UAR chain port (CVE-2026-143204; `exploit/src/chains/uar/`)        | AwesomeHyper/CVE-2026-143204  | GPL-2.0-only  |
+| BTF parsing helper in `tools/uar_profile.py` (adapted)             | genksome/kxray                | MIT           |
+
+The ported UAR chain files under `exploit/src/chains/uar/` keep their
+GPL-2.0-only license; the rest of this repository remains Apache-2.0.
 
 The KernelSnitch-derived files under `exploit/src/common/kernelsnitch/` keep
 the upstream jhash copyright notice (Bob Jenkins, public domain, via the

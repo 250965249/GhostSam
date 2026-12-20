@@ -160,8 +160,10 @@
     <string name="settings_scheme">Root method</string>
     <string name="settings_scheme_summary_default">Loads KernelSU directly</string>
     <string name="settings_scheme_summary_standalone">No companion/debugging/ADB — run from the home card</string>
+    <string name="settings_scheme_summary_uar">Profile-driven chain keyed on the exact kernel build (CVE-2026-143204)</string>
     <string name="settings_scheme_default">Ghostlock</string>
     <string name="settings_scheme_standalone">DirtyFrag</string>
+    <string name="settings_scheme_uar">UAR</string>
     <string name="settings_scheme_default_notice">This scheme was fixed in the Samsung October 2026 patch; if your device is unpatched, you can try it, or adjust the offsets in More settings</string>
     <string name="settings_ksud_variant">KernelSU version</string>
     <string name="settings_ksud_variant_default">KernelSU</string>

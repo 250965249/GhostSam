@@ -355,13 +355,15 @@ private fun LazyListScope.SchemeBlock(
                 title = stringResource(R.string.settings_scheme),
                 summary = stringResource(
                     when (state.payloadScheme) {
+                        PayloadScheme.Default -> R.string.settings_scheme_summary_default
                         PayloadScheme.DfrStandalone -> R.string.settings_scheme_summary_standalone
-                        else -> R.string.settings_scheme_summary_default
+                        PayloadScheme.Uar -> R.string.settings_scheme_summary_uar
                     },
                 ),
                 items = listOf(
                     stringResource(R.string.settings_scheme_default),
                     stringResource(R.string.settings_scheme_standalone),
+                    stringResource(R.string.settings_scheme_uar),
                 ),
                 startAction = {
                     Icon(
@@ -457,7 +459,7 @@ private fun LazyListScope.SchemeBlock(
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onBackgroundVariant,
             )
-            if (state.payloadScheme != PayloadScheme.Default) {
+            if (state.payloadScheme == PayloadScheme.DfrStandalone) {
                 if (state.pinStatus.isNotEmpty()) {
                     val running = stringResource(R.string.settings_pin_probe_running)
                     if (state.pinStatus != running) {

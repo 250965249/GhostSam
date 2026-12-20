@@ -159,8 +159,10 @@
     <string name="settings_scheme">Root 方式</string>
     <string name="settings_scheme_summary_default">直接加载 KernelSU</string>
     <string name="settings_scheme_summary_standalone">无需组件/无线调试/ADB，首页直接执行</string>
+    <string name="settings_scheme_summary_uar">按精确内核版本匹配配置文件的提权链（CVE-2026-143204）</string>
     <string name="settings_scheme_default">Ghostlock</string>
     <string name="settings_scheme_standalone">DirtyFrag</string>
+    <string name="settings_scheme_uar">UAR</string>
     <string name="settings_scheme_default_notice">三星26.10月补丁已经修复，如设备未修复，可自行尝试或者调整更多设置中的偏移量</string>
     <string name="settings_ksud_variant">KernelSU 版本</string>
     <string name="settings_ksud_variant_default">KernelSU</string>

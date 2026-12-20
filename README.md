@@ -159,6 +159,20 @@ and `GHOSTSAM_PARAMS_STRICT`. The authoritative list and semantics live in
 the payload sources (`exploit/src/common/options.*`); the app UI exposes the
 safe subset.
 
+## UAR channel (CVE-2026-143204)
+
+A third payload scheme added by the fork: choose **UAR** as the root method in
+Settings (env `GHOSTSAM_CHAIN=uar`). It matches a kernel profile on the exact
+`uname -r` string, runs the public 6.12 UAR (TCP OOO-queue UAF) chain and
+reuses GhostSam's `su_daemon` / `ksud` late-load flow. One profile is bundled
+for SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c); other firmware/models without
+a matching profile fail closed as unsupported (s22/5.10 is not wired yet). It
+uses the same KernelSU verification path.
+
+> Experimental: the profile is statically calibrated but not device-verified,
+> and the Samsung KDP/cred_jar_ro and panic risks are described in
+> [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md), together with profile generation.
+
 ## Relationship to DFRoot
 
 [DFRoot](https://github.com/diabl0w/DFRoot) by @diabl0w is a focused,
