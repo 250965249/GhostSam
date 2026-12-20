@@ -101,7 +101,7 @@ Gradle 任务 `:app:verifyPayloads` 会在构建时校验 payload 集合：每�
 
 ### 原生 payload
 
-构建原生侧需要 Android NDK r30（或带 aarch64 sysroot 的宿主机 clang）。
+构建原生侧需要 Android NDK r30（或带 aarch64 sysroot 的宿主 clang）。
 `exploit/Makefile` 是唯一构建入口，产物落在 `exploit/build/`：
 
 ```bash
@@ -180,6 +180,8 @@ Apache-2.0，见 [`LICENSE`](LICENSE)。第三方声明与致谢见 [`NOTICE`](N
 ## 本 Fork 的构建体系与维护（250965249 维护）
 
 > 本节描述本 fork 自建的三条三星适配 producer 链与 GhostSam 消费端的完整体系，面向长线维护，自包含可独立阅读。上文为上游 snothin 项目说明，保持原样。
+>
+> 仓库之间的 fork 血缘（谁 fork 自谁）见 [REPO_RELATIONSHIPS.md](REPO_RELATIONSHIPS.md)。
 
 ### 1. 四仓库架构与每日时序
 
