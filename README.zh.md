@@ -101,7 +101,7 @@ Gradle 任务 `:app:verifyPayloads` 会在构建时校验 payload 集合：每�
 
 ### 原生 payload
 
-构建原生侧需要 Android NDK r30（或带 aarch64 sysroot 的宿主 clang）。
+构建原生侧需要 Android NDK r30（或带 aarch64 sysroot 的宿主主机 clang）。
 `exploit/Makefile` 是唯一构建入口，产物落在 `exploit/build/`：
 
 ```bash
