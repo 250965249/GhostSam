@@ -1,1 +1,1 @@
-manual rerun 2026-12-17T06:40Z: producer tiann/KernelSU and KernelSU-Next samsung builds are green again after porting the samsung delta to the post-#4099 syscall-hook API; rebuild so today's release carries the unfrozen payloads.
+manual rerun 2026-12-20T10:35Z: SukiSU producer is caught up (behind_upstream=0 after porting the samsung delta to the post-#4099 syscall-hook API and to the BuiltZygisk-free submodule state); the stale gate should pass and today's release should publish.
