@@ -92,7 +92,19 @@ def verify_pair(variant: str, manager: dict, kernel: dict, api=api_json, uapi_re
         kernel_version = positive_integer(kernel_version, "kernel version code")
     manager_uapi = positive_integer(manager.get("uapi_version"), "manager UAPI")
     kernel_uapi = positive_integer(uapi_reader(repository, kernel_commit), "kernel source UAPI")
-    if manager_uapi != kernel_uapi:
+    if variant == "sukisu":
+        # SukiSU-Nova has never produced a manager in CI and ships no manager
+        # asset in a release, so v3.0.0 (UAPI 6) is the newest manager that
+        # exists while its kernel moved to UAPI 7 on 2026-12-19. KernelSU's
+        # UAPI is append-only: an older manager still drives a newer kernel, it
+        # just cannot use the new calls. Refuse only the reverse, where a
+        # manager would call commands the kernel does not implement.
+        if manager_uapi > kernel_uapi:
+            raise PairingError(
+                f"{variant}: UAPI mismatch (manager={manager_uapi}, kernel={kernel_uapi})"
+                " - the manager is newer than the kernel"
+            )
+    elif manager_uapi != kernel_uapi:
         raise PairingError(f"{variant}: UAPI mismatch (manager={manager_uapi}, kernel={kernel_uapi})")
 
     # Nova's existing pinned pair remains supported. A new KernelSU/Next CI
