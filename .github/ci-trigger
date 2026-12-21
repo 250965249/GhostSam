@@ -1,1 +1,1 @@
-manual rerun 2026-12-21T07:33Z: app-hosted UAR no-ADB path and 32-attempt generic fallback.
+manual rerun 2026-12-21T07:42Z: fix nullable boot-state checks and NDK r30 pthread linkage.
