@@ -110,9 +110,11 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 `--fast-stage-a-map 0 --fast-stage-a-spec 0 --fast-stage-a-attempts 32` 把两组
 命中配置交替作为优先尝试；S9380 当前 `spec=0/1` 分别对应
 `payload=32768 / delay=24 / storm=40` 与 `payload=32768 / delay=32 / storm=64`，
-32 次 miss 后打印 `FAST_STAGE_A_MISS` 并继续通用扫描；通用扫描仍受全局
-deadline、port slot 与 hazardous 状态保护。三个字段省略时默认均为 `0`，即关闭
-快速路径。Stage B/C 还可通过 `--fast-stage-b-spec`、
+每个 profile 周期执行 32 次，当前 runner 连续执行 6 个周期（共 192 次）以覆盖
+单次 32 轮 miss 的竞态尾部，并把 fast 阶段的 `usable` 统计计入映射选择；仍 miss
+才打印 `FAST_STAGE_A_MISS` 并继续通用扫描。通用扫描仍受全局 deadline、port
+slot 与 hazardous 状态保护。三个字段省略时默认均为 `0`，即关闭快速路径。
+Stage B/C 还可通过 `--fast-stage-b-spec`、
 `--fast-stage-c-spec`、`--fast-write-attempts` 优先尝试已验证的写时序；S9380
 当前使用 `0 / 0 / 24`。Stage B/C 的固定候选按“实际执行到的固定尝试次数”
 轮转，因此加入新候选或跳过 `preferred` 轮次后不会漏掉数组首项；S9380 的
@@ -200,6 +202,10 @@ Dropbox 同时记录 `SYSTEM_LAST_KMSG_122_20261221_194118_KP` 与
   `32768/50/q1000/storm80` 加入 Stage B/C 候选池；
 - 不可读取 `/proc/slabinfo` 时，每轮 blind top-up 默认值由 4096 降为 1024，
   避免迅速累积到 65536 上限。
+- blind top-up 预算必须在每个 Stage B/C 试次前足以提供完整一轮；耗尽时记录
+  `BLIND_TOPOUT_EXHAUSTED` 并停止后续试次，不再以 `topup_cap=0` 继续触发
+  purge。该路径已经进入 Stage B/C，仍以 `status=1` fail-closed，不能同 boot
+  重试。
 
 2026-12-21 One UI 9 真机 A/B 结果：
 
@@ -219,6 +225,43 @@ Stage A 仍会出现 `LEAK_FAIL`，极端情况下 Stage B/C 触发后仍可能�
 后台后 `MemAvailable` 从约 0.4 GB 恢复至约 5 GB，命中稳定性明显改善。App
 无法代替用户执行 `am kill-all`，上述数据用于代码 A/B，不应解释为无条件
 稳定性承诺。
+
+#### 2026-12-21 最新 App 失败定位与原生真机复验
+
+最新失败日志 `ghostsam-20261221-224825.log` 的 Stage A 为
+`LEAK_FAIL attempts=480 usable=15 root=0`。旧 fast 阶段 32 次内有 8 次
+`usable`，但随后 328 次预算进入了历史几乎没有 storm 的 probe/deep 段，最终
+没有得到可用泄漏。本轮将 fast 段按现有 profile 参数连续执行 6 个周期
+（`32 × 6 = 192`），并把 fast 的 `usable` 统计写入映射选择；仍 miss 才进入原
+fallback。
+
+同时修正两条失败尾路径：
+
+- blind top-up 无法为当前试次提供完整额度时立即记录
+  `BLIND_TOPOUT_EXHAUSTED` 并停机，不再以 `topup_cap=0` 继续 Stage B/C
+  purge；Stage C 的首次 prime 也移到额度检查之后。
+- `root_proof` 成功后的 `/data/adb/ghostsam-boot.log` 是可选镜像。镜像失败只
+  输出 `ROOT_MIRROR_WARN rc=<状态码>`，不再因为缺少 `GHOSTSAM_BOOT_CLAIM_OK`
+  把已经拿到 `uid=0` 的 root_proof 误判成 `ROOT_FAIL proof client status=-2`；
+  root_proof 的普通文件类型、root 属主和一次性 nonce 仍是权威通过条件。
+
+在 `S9380ZCUFDZL4` / `6.6.127-android15-8-pf6bcb69-abogkiS9380ZCUFDZL4-4k`
+上使用新 native（`preload.so` SHA-256
+`27fd91827097a3ef4387150baf4e231628ed0850630ad36c9f59cabb2b911cb1`）、
+`deny_slabinfo.so` 强制 `blind=1` 直接实测：
+
+- no-KSU：Stage A 第 45 次命中，Stage B 第 1 次写中，Stage C 第 7 次
+  触发；`ROOT_MIRROR_WARN rc=1` 后仍通过 `root_proof owner uid=0 gid=0`，
+  host `exit 0`，总耗时 `10.72s`。
+- 默认 KernelSU（`me.weishu.kernelsu`）：Stage A 第 9 次命中，Stage B
+  第 1 次写中，Stage C 第 8 次触发；镜像告警后 root proof 通过，随后
+  `kernelsu driver verified version=32755 uapi=6 flags=0x5`、
+  `kernelsu late-load succeeded`，host `exit 0`，总耗时 `8.58s`；退出后
+  `su -c id` 为 `u:r:ksu:s0`，`kernelsu` 位于 `/proc/modules`，SELinux
+  恢复 `Enforcing`。
+
+这些成功样本证明本轮误判阻断已解除；UAR 仍是概率型竞态，reclaim miss 后的
+危险 purge 仍存在重启风险，不能用单个 fast 样本承诺零重启。
 
 #### 2026-12-21 发布级回归（`auto-20261221-1253`）
 
@@ -300,8 +343,10 @@ Stage B/C 重试并仍需满足同一安全边界。
   `/data/local/tmp/root_proof` 及其残留变体。
 - App-local 模式不再生成 `/data/local/tmp/ghostsam-boot.log` 镜像。权威状态仍是
   `GHOSTSAM_BOOT_STATE_PATH` 指向的 App 私有文件；拿到 root 后若 `/data/adb`
-  已存在，则复制为 `/data/adb/ghostsam-boot.log` 辅助 claim；root 命令在输出
-  成功标记前以 `cmp -s` 校验副本与当前私有状态完整一致。`BootStateProbe`
+  已存在，则 best-effort 复制为 `/data/adb/ghostsam-boot.log` 辅助 claim；
+  `cmp -s` 校验副本与当前私有状态完整一致。镜像失败时仅输出
+  `ROOT_MIRROR_WARN rc=<状态码>`，不会覆盖权威 App 私有 claim，也不会阻塞随后
+  的 root_proof 属主与 nonce 校验。`BootStateProbe`
   同时检查当前后端、旧路径与 App 私有 UAR claim，任一候选命中当前 `boot_id`
   都阻止同一 boot 再运行；因此该 claim 不会被当作普通垃圾删除，只能由下一
   boot 的 `boot_id` 不匹配自然失效并被覆盖。

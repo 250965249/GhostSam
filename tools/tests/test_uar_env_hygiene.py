@@ -38,6 +38,7 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn(b"GHOSTSAM_KSU_PACKAGE", payload)
         self.assertIn(b"GHOSTSAM_ROOT_PROOF_PATH", payload)
         self.assertIn(b"ROOT_CLEANUP_WARN", payload)
+        self.assertIn(b"ROOT_MIRROR_WARN", payload)
         self.assertIn(b"/data/adb/ghostsam-boot.log", payload)
 
     def test_packaged_s9380_daemon_contains_variant_handoff(self):
@@ -155,6 +156,37 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("FAKE_ENV_VARIANT", source)
         self.assertIn("FAKE_ENV_PACKAGE", source)
 
+    def test_uar_fast_stagea_passes_and_blind_topup_hard_stop(self):
+        source = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("#define FAST_STAGE_A_PASSES    6U", source)
+        self.assertIn(
+            "fast_total = g_prof.fast_stage_a_attempts * "
+            "FAST_STAGE_A_PASSES;",
+            source,
+        )
+        self.assertIn("fast_index < fast_total", source)
+        self.assertIn("&slide, &map_stats[fast_map], &winning_cfg", source)
+        self.assertIn("#define STAGE_B_RC_NO_TOPOUT   (-2)", stage_b)
+        self.assertIn("stage_b_blind_topup_allows", stage_b)
+        self.assertIn("BLIND_TOPOUT_EXHAUSTED", stage_b)
+        self.assertIn("if (spare_target > remaining)", stage_b)
+        self.assertNotIn("spare_target = remaining;", stage_b)
+        self.assertEqual(source.count("if (!stage_b_blind_topup_allows())"), 2)
+        first_guard = source.index("if (!stage_b_blind_topup_allows())")
+        second_guard = source.index(
+            "if (!stage_b_blind_topup_allows())", first_guard + 1
+        )
+        self.assertLess(
+            second_guard,
+            source.index("if (trial == 0U)\n            prime_stage(cpus);"),
+        )
+
     def test_local_uar_cleans_proof_and_uses_root_boot_claim_copy(self):
         source = (
             REPO / "exploit/src/chains/uar/uar_umh.c"
@@ -180,6 +212,8 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("O_NOFOLLOW", source)
         self.assertIn("O_NONBLOCK", source)
         self.assertIn("GHOSTSAM_BOOT_CLAIM_OK", source)
+        self.assertIn("ROOT_MIRROR_WARN rc=$rc", source)
+        self.assertIn("rc = uar_run_root_command(cmd, NULL);", source)
         self.assertIn("GHOSTSAM_KSUD_COPY_OK", source)
         self.assertIn("cmp -s '%s' '%s'", source)
         self.assertNotIn("mkdir -m 0711 /data/adb", source)
