@@ -93,14 +93,24 @@ object SettingsPrefs {
         pinProbeFlow.value = value
     }
 
-    /** DfrStandalone (and, once verified, UAR) may select the loaded kernel variant. */
-    fun supportsKsudVariant(context: Context): Boolean =
-        payloadScheme(context) == PayloadScheme.DfrStandalone
+    /** Variants selectable for the active route. UAR exposes KernelSU, Next and SukiSU. */
+    fun allowedKsudVariants(context: Context): List<KsudVariant> =
+        when (payloadScheme(context)) {
+            PayloadScheme.DfrStandalone -> KsudVariant.entries
+            PayloadScheme.Uar -> KsudVariant.entries.filter { it.uarUmhAllowed }
+            PayloadScheme.Default -> listOf(KsudVariant.Default)
+        }
 
-    /** Effective KSU variant (single resolution point): unverified routes lock the verified
-     *  Default KernelSU path (the stored value is never rewritten). */
-    fun effectiveKsudVariant(context: Context): KsudVariant =
-        if (supportsKsudVariant(context)) ksudVariant(context) else KsudVariant.Default
+    fun supportsKsudVariant(context: Context): Boolean =
+        allowedKsudVariants(context).size > 1
+
+    /** Effective KSU variant (single resolution point); a stored variant not exposed by the
+     *  active route falls back to Default without rewriting the preference. */
+    fun effectiveKsudVariant(context: Context): KsudVariant {
+        val allowed = allowedKsudVariants(context)
+        val stored = ksudVariant(context)
+        return if (stored in allowed) stored else KsudVariant.Default
+    }
 
     fun tcpPersist(context: Context): Boolean =
         prefs(context).getBoolean(TCP_PERSIST, false)

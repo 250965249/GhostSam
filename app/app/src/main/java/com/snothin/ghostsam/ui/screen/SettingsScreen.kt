@@ -340,7 +340,22 @@ private fun LazyListScope.SchemeBlock(
     standaloneRoute: Boolean,
 ) {
     val context = state.context
-    val variantSwitchable = SettingsPrefs.supportsKsudVariant(context)
+    val allowedVariants = SettingsPrefs.allowedKsudVariants(context)
+    val variantSwitchable = allowedVariants.size > 1
+    val selectedVariant =
+        if (state.ksudVariant in allowedVariants) state.ksudVariant else KsudVariant.Default
+    val defaultTitle = stringResource(R.string.settings_ksud_variant_default)
+    val nextTitle = stringResource(R.string.settings_ksud_variant_next)
+    val sukisuTitle = stringResource(R.string.settings_ksud_variant_sukisu)
+    val variantItems = allowedVariants.map { variant ->
+        val title = when (variant) {
+            KsudVariant.Default -> defaultTitle
+            KsudVariant.Next -> nextTitle
+            KsudVariant.SukiSU -> sukisuTitle
+            KsudVariant.MapleSU -> "MapleSU"
+        }
+        "$title · ${PayloadVersions.label(context, variant)}"
+    }
     item { SectionLabel(stringResource(R.string.section_scheme)) }
     item {
         top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth()) {
@@ -413,15 +428,7 @@ private fun LazyListScope.SchemeBlock(
                         else -> R.string.settings_ksud_variant_summary
                     },
                 ),
-                items = listOf(
-                    stringResource(R.string.settings_ksud_variant_default) + " · " +
-                        PayloadVersions.label(context, KsudVariant.Default),
-                    stringResource(R.string.settings_ksud_variant_next) + " · " +
-                        PayloadVersions.label(context, KsudVariant.Next),
-                    stringResource(R.string.settings_ksud_variant_sukisu) + " · " +
-                        PayloadVersions.label(context, KsudVariant.SukiSU),
-                    "MapleSU · " + PayloadVersions.label(context, KsudVariant.MapleSU),
-                ),
+                items = variantItems,
                 startAction = {
                     Icon(
                         Icons.Rounded.Memory,
@@ -430,22 +437,25 @@ private fun LazyListScope.SchemeBlock(
                         tint = MiuixTheme.colorScheme.onBackground,
                     )
                 },
-                selectedIndex = (if (variantSwitchable) state.ksudVariant else KsudVariant.Default)
-                    .ordinal.coerceIn(0, KsudVariant.entries.size - 1),
+                selectedIndex = allowedVariants.indexOf(selectedVariant).coerceAtLeast(0),
                 onSelectedIndexChange = { index ->
-                    when {
-                        RunState.exploitActive -> {
-                            state.ksudVariantStatus = context.getString(R.string.settings_exec_busy_hint)
-                        }
-                        kernelActivatedNow(context) -> {
-                            state.kernelActivated = true
-                            state.ksudVariantStatus = context.getString(R.string.settings_ksud_variant_active)
-                        }
-                        else -> {
-                            val next = KsudVariant.entries[index]
-                            SettingsPrefs.setKsudVariant(context, next)
-                            state.ksudVariant = next
-                            state.ksudVariantStatus = ""
+                    val next = allowedVariants.getOrNull(index)
+                    if (next != null) {
+                        when {
+                            RunState.exploitActive -> {
+                                state.ksudVariantStatus =
+                                    context.getString(R.string.settings_exec_busy_hint)
+                            }
+                            kernelActivatedNow(context) -> {
+                                state.kernelActivated = true
+                                state.ksudVariantStatus =
+                                    context.getString(R.string.settings_ksud_variant_active)
+                            }
+                            else -> {
+                                SettingsPrefs.setKsudVariant(context, next)
+                                state.ksudVariant = next
+                                state.ksudVariantStatus = ""
+                            }
                         }
                     }
                 },
@@ -454,7 +464,7 @@ private fun LazyListScope.SchemeBlock(
             Text(
                 text = stringResource(
                     R.string.settings_ksud_payload_version,
-                    PayloadVersions.label(context, state.ksudVariant),
+                    PayloadVersions.label(context, selectedVariant),
                 ),
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 fontSize = 12.sp,

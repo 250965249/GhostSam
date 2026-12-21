@@ -7,7 +7,7 @@
 App。
 
 源码树包含三条按机型划分的 Ghostlock 漏洞利用链（竞争性利用）、一条按内核
-精确 profile 匹配的 UAR（CVE-2026-143204）链、一条按内核版本匹配的 dirtyfrag
+profile 匹配的 UAR（CVE-2026-143204）链、一条按内核版本匹配的 dirtyfrag
 安装链、一个共享的用户态层，以及负责打包预构建 payload 的管理端 App。
 
 ## 概览
@@ -16,7 +16,7 @@ App。
   Galaxy S26（`s26`）、Galaxy Z Fold8（`zf8`），覆盖 Snapdragon 与 Exynos
   平台。
 - **安装路径**：
-  - **UAR（CVE-2026-143204）**：按完整内核 release 精确匹配的 TCP OOO
+  - **UAR（CVE-2026-143204）**：按内核 profile 匹配的 TCP OOO
     queue UAF 链。SM-S9380 不写已提交的 cred，并经伪造的 UMH work item
     late-load KernelSU。
   - **dirtyfrag（推荐，更快）**：单次运行即完成——经由 xfrm-ESP 页缓存
@@ -72,12 +72,14 @@ App 按设备内核选择对应模块。随包支持的 KMI：
 | android16-6.12 | 已测试   |                                 |
 | android17-6.18 | 未测试   |                                 |
 
-### UAR 链（按精确内核 profile 匹配）
+### UAR 链（按内核 profile 匹配）
 
-UAR 按完整 `uname -r` release 匹配，未知内核一律 fail-closed。内置的
-SM-S9380 `S9380ZCSDCZH1` profile 已通过 UMH root 路径真机验证；SM-S948U1
-`S948USQU6ZZKU` profile 仍为静态定标。profile 格式、验证范围、耗时与安全
-边界见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
+UAR 优先精确匹配 `uname -r`；没有精确项时，可复用同机型、同内核
+`major.minor` 且同 Android KMI 的唯一内置 profile，并记录 `match=compat`、
+把本次尝试标为 `verified=0`。跨机型/KMI 或存在多个候选时仍 fail-closed。
+内置的 SM-S9380 `S9380ZCSDCZH1` profile 已通过 UMH root 路径真机验证；
+SM-S948U1 `S948USQU6ZZKU` profile 仍为静态定标。profile 格式、验证范围、
+耗时与安全边界见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
 
 ## 仓库结构
 
@@ -161,8 +163,10 @@ payload 读取少量由 App 经 ADB 注入的 `GHOSTSAM_*` 环境变量（例如
 ## UAR 提权通道（CVE-2026-143204）
 
 fork 新增的第三条 payload 方案：在设置中把 Root 方式选为 **UAR**（环境变量
-`GHOSTSAM_CHAIN=uar`）。它按 `uname -r` 整串精确匹配内核 profile，并复用
-GhostSam 的 `su_daemon` / `ksud` late-load 流程。当前内置两个 profile：
+`GHOSTSAM_CHAIN=uar`）。它优先精确匹配内核 profile release，并复用
+GhostSam 的 `su_daemon` / `ksud` late-load 流程。没有精确项时，可使用同机型、
+同内核 `major.minor` 且同 Android KMI 的唯一 profile 做兼容尝试。当前内置
+两个 profile：
 
 - **SM-S9380 `S9380ZCSDCZH1`**（6.6.98 p5a696e2，s9380 / S25 Ultra，仅支持
   UAR）——已真机验证。`umh-61821` 链用 Stage A 完成 UAR reclaim，Stage B
@@ -176,12 +180,13 @@ GhostSam 的 `su_daemon` / `ksud` late-load 流程。当前内置两个 profile�
 时序。SM-S9380 上 7 个干净 boot 的 standalone 测试得到 5 次 `root_proof`
 成功、2 次 root-gate 安全退出、0 次意外重启；最快一次为 7.39 秒。无 decoy
 版本曾以 3.25 秒成功，但后续 reclaim miss 会 panic，因此目前不把 3 秒作为
-稳定承诺。UAR 当前只启用默认 KernelSU late-load；KernelSU-Next、SukiSU 与
-MapleSU 在各自完成干净 boot 的 UAR 验证前保持门控关闭。
+稳定承诺。UAR 已开放 KernelSU、KernelSU-Next、SukiSU-Nova 的 late-load；
+其中 KernelSU-Next 和 SukiSU-Nova 面向用户侧真机测试开放，尚不作为已真机
+验证承诺；MapleSU 仍保持门控关闭。
 
-没有匹配 profile 的其他固件/机型 fail-closed 返回 unsupported（s22 5.10 暂未
-接入）。系统更新会改变 release/BTF/kallsyms 布局，必须重新生成并验证 profile；
-profile 生成、安全边界与当前验证记录见
+既无精确也无兼容 profile 的其他固件/机型 fail-closed 返回 unsupported
+（s22 5.10 暂未接入）。同 KMI 系统更新可先尝试兼容回退；若偏移已经改变，
+仍需重新生成并验证 profile。profile 生成、安全边界与当前验证记录见
 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
 
 ## 与 DFRoot 的关系

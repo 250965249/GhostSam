@@ -5,12 +5,12 @@ package com.snothin.ghostsam.data.prefs
  *  reboot. Effective value resolves at one point (SettingsPrefs.effectiveKsudVariant). */
 enum class KsudVariant(
     val wireName: String,
-    /** UAR loader variants stay gated until each completes a clean-boot device matrix. */
-    val uarUmhVerified: Boolean,
+    /** Variants exposed by the UAR selector; exposure is not a device-test claim. */
+    val uarUmhAllowed: Boolean,
 ) {
     Default("default", true),
-    Next("next", false),
-    SukiSU("sukisu", false),
+    Next("next", true),
+    SukiSU("sukisu", true),
     MapleSU("maplesu", false);
 
     val label: String

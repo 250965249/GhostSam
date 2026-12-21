@@ -2,7 +2,8 @@
 
 > 状态：**SM-S9380 UMH 路径已真机验证；SM-S948U1 仍为静态定标**。SM-S9380
 > 已完成 7 个干净 boot 的 `root_proof` / 安全退出验证，当前不承诺 3 秒级
-> 稳定耗时（见「验证记录」与「限制与风险」）。
+> 稳定耗时。UAR 已开放 KernelSU-Next / SukiSU-Nova 供用户侧真机测试，
+> MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
 
 ## 1. 通道概述
 
@@ -28,8 +29,11 @@ socket 浅拷贝父 socket 的 OOO（out-of-order）RB 树，随后子 socket �
 
 ## 2. 支持的机型与 profile
 
-UAR 链**按 `uname -r` 整串精确匹配**内核 profile（不是按机型或 build 表粗匹配）。
-没有匹配 profile 的内核一律 fail-closed，不会发起任何内核写。
+UAR 链**优先精确匹配 `uname -r`**；没有精确项时，允许复用同机型、同内核
+`major.minor` 且同 Android KMI 的唯一内置 profile 做兼容尝试。兼容命中日志
+明确打印 `match=compat`，并把 `verified` 降为 `0`，不会冒充已对新内核验证。
+跨机型、跨 Android KMI、release 格式无法判断兼容性，或存在多个候选时仍
+fail-closed，不发起任何内核写。
 
 当前随仓库内置的 profile：
 
@@ -55,9 +59,9 @@ SM-S9380 当前使用 `umh-61821`：
    凭据启动 root helper。
 
 这条路径不写已提交的 `cred`，因此不会触发三星 KDP 对 `cred_jar_ro` 的写保护
-panic；它沿用 `su_daemon`，并只启用已验证的默认 KernelSU late-load。UAR 的
-KernelSU-Next / SukiSU / MapleSU variant 仍由 `KSU_UAR_ALLOW_* = 0`
-fail-closed 门控，完成各自真机矩阵前不会进入加载流程。
+panic；它沿用 `su_daemon`。UAR 当前开放默认 KernelSU、KernelSU-Next 与
+SukiSU-Nova 的 late-load；Next / SukiSU 用于用户侧真机测试，尚未由维护者给出
+设备验证承诺。MapleSU 仍由 `KSU_UAR_ALLOW_MAPLESU = 0` fail-closed。
 
 > 其他 S26 / S26+ / S26 Ultra / Z Fold8 固件、其他 S25 Ultra 固件（如
 > `S9380ZCSDCZI1`）以及 S22 全系，在补齐对应内核镜像并生成 profile 之前都会
@@ -92,8 +96,8 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 
 `tools/uar_profile.py` 会自动解析内核内嵌 BTF 取得全部结构偏移，并从 kallsyms
 中查 `anon_pipe_buf_ops`、`sock_ofree`、`selinux_state` 等符号（缺失或地址越界
-直接拒绝生成）。默认 `verified=0`；只有真机跑通后才建议手工改为 `1`（该字段目
-前仅用于日志展示）。
+直接拒绝生成）。默认 `verified=0`；只有精确 release 真机跑通后才建议手工改为
+`1`（该字段目前仅用于日志展示）。兼容回退命中会在运行时再次清零。
 
 精确固件若已完成真机 Stage A 时序验证，可用
 `--fast-stage-a-map 0 --fast-stage-a-spec 0 --fast-stage-a-attempts 16` 把两组
@@ -131,8 +135,9 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
    `ghostsam (CVE-2026-143204)`。
 3. `s26/zf8` 的 `run_exploit()` 在原有 pselect / iosubmit 分发之前检查该环境
    变量，命中则调用 `uar_run_exploit()`：
-   - 依次检查 `CVE143204_PROFILE` / `--profile` 指定的 JSON，否则按 `uname -r`
-     匹配内置 `uar_builtin_profiles[]`；
+   - 依次检查 `CVE143204_PROFILE` / `--profile` 指定的 JSON，否则优先按完整
+     `uname -r` 匹配内置 `uar_builtin_profiles[]`，未命中时再按“同机型、同内核
+     `major.minor`、同 Android KMI、候选唯一”回退并记录 `match=compat`；
    - 校验 profile（format/CVE/arch/page size/slide 窗口/必要符号/结构几何），
      再做同一 boot 防重入 `boot_claim()`；无匹配 profile → 返回 2；
    - UAR 触发 → Stage A reclaim/KASLR 泄露 → Stage B 只写
@@ -150,7 +155,7 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
 | --- | --- |
 | 0 | 成功（含 no-ksu 临时 root） |
 | 1 | 链失败（LEAK_FAIL / CRED_LEAK_FAIL / WRITE_FAIL / VERIFY_FAIL / ROOT_FAIL） |
-| 2 | 无匹配 profile 或显式 profile 校验失败（unsupported，fail-closed） |
+| 2 | 无精确/兼容 profile 或显式 profile 校验失败（unsupported，fail-closed） |
 | 4 | 同一 boot 已经运行过（`boot_claim` 拒绝；需重启） |
 
 ## 4. 限制与风险（务必阅读）
@@ -168,11 +173,12 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
   的 legacy 路径。
 - 需要至少 4 个可用 CPU；SELinux permissive 会话存在 Knox watchdog 风险（与
   既有 no-ksu 模式相同，成功后由 KernelSU 恢复 enforcing）。
-- **系统更新**：`uname -r`、BTF 结构布局、kallsyms 地址和 slide 窗口任一变化
-  都不能复用旧 profile，必须从新内核重新生成、重新填入快速时序并完成真机
-  验证；未匹配的新内核会 fail-closed。
-- **KSud variant**：UAR 目前只开放默认 KernelSU late-load；
-  KernelSU-Next、SukiSU、MapleSU 的门控保持关闭。
+- **系统更新**：同机型、同内核 `major.minor`、同 Android KMI 的更新会先尝试
+  兼容 profile（`match=compat`、`verified=0`）。如果 BTF 结构布局、kallsyms
+  地址或 slide 窗口实际发生变化，兼容尝试无法替代重新定标，应从新内核重新
+  生成 profile、快速时序并完成真机验证；跨 KMI 的新内核直接 fail-closed。
+- **KSud variant**：UAR 开放 KernelSU、KernelSU-Next、SukiSU-Nova；
+  Next / SukiSU 目前是用户自测入口，不计入维护者已验证矩阵；MapleSU 仍关闭。
 - s22（5.10）未接入；其他机型/固件需要先补对应内核的 profile。
 
 ## 5. 许可

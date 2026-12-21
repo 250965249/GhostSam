@@ -7,7 +7,7 @@ Kernel privilege-escalation toolkit for Samsung Galaxy S22 / S25 Ultra / S26
 manager app that drives the whole flow over ADB.
 
 The tree ships three device-specific Ghostlock exploit chains (race-based),
-a UAR (CVE-2026-143204) chain matched by exact kernel profile, a dirtyfrag
+a UAR (CVE-2026-143204) chain matched by kernel profile, a dirtyfrag
 install chain (matched by KMI), a shared userspace layer, and the app that
 packages the prebuilt payloads.
 
@@ -17,7 +17,7 @@ packages the prebuilt payloads.
   Galaxy S26 (`s26`) and Galaxy Z Fold8 (`zf8`), on Snapdragon and Exynos
   SoCs.
 - **Install paths**:
-  - **UAR (CVE-2026-143204)**: an exact-kernel-profile TCP out-of-order
+  - **UAR (CVE-2026-143204)**: a kernel-profile TCP out-of-order
     queue UAF chain. On SM-S9380 it reaches root without modifying a
     committed cred, then late-loads KernelSU through a forged UMH work item.
   - **dirtyfrag (recommended, faster)**: a single run deploys the KernelSU
@@ -81,11 +81,14 @@ Shipped KMIs:
 | android16-6.12 | Tested   |                                             |
 | android17-6.18 | Untested |                                             |
 
-### UAR chain (matched by exact kernel profile)
+### UAR chain (matched by kernel profile)
 
-UAR matches the complete `uname -r` release string and fails closed on an
-unknown kernel. The bundled SM-S9380 `S9380ZCSDCZH1` profile is device-verified
-for the UMH root path; the SM-S948U1 `S948USQU6ZZKU` profile remains statically
+UAR prefers an exact `uname -r` profile match. If none exists, it may reuse the
+unique bundled profile for the same device model and the same kernel
+`major.minor` plus Android KMI, logging `match=compat` and treating the trial
+as `verified=0`. Different models/KMIs or ambiguous candidates still fail
+closed. The bundled SM-S9380 `S9380ZCSDCZH1` profile is device-verified for the
+UMH root path; the SM-S948U1 `S948USQU6ZZKU` profile remains statically
 calibrated. See [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md) for the profile
 format, verification scope, timings and safety notes.
 
@@ -177,8 +180,10 @@ safe subset.
 ## UAR channel (CVE-2026-143204)
 
 A third payload scheme added by the fork: choose **UAR** as the root method in
-Settings (env `GHOSTSAM_CHAIN=uar`). It matches a kernel profile on the exact
-`uname -r` string and reuses GhostSam's `su_daemon` / `ksud` late-load flow.
+Settings (env `GHOSTSAM_CHAIN=uar`). It prefers an exact kernel profile release
+match and reuses GhostSam's `su_daemon` / `ksud` late-load flow. When no exact
+profile exists, a unique profile with the same device model, kernel
+`major.minor`, and Android KMI can be used as a logged compatibility attempt.
 Two profiles are bundled:
 
 - **SM-S9380 `S9380ZCSDCZH1`** (6.6.98 p5a696e2, s9380 / S25 Ultra,
@@ -194,13 +199,15 @@ and profile-selected fast timings. On SM-S9380, 7 clean-boot standalone runs
 produced 5 `root_proof` successes, 2 root-gate safe exits and 0 accidental
 reboots; the fastest verified run completed in 7.39 seconds. A faster 3.25
 second run without decoy was not stable because a reclaim miss could panic, so
-3 seconds is not yet a supported promise. UAR currently uses the default
-KernelSU late-load path; KernelSU-Next, SukiSU and MapleSU remain gated off
-until they complete their own clean-boot UAR verification.
+3 seconds is not yet a supported promise. UAR exposes KernelSU, KernelSU-Next,
+and SukiSU-Nova for late-load; KernelSU-Next and SukiSU-Nova are open for
+user-side device testing and are not yet claimed device-verified. MapleSU
+remains gated off.
 
-Other firmware/models without a matching profile fail closed as unsupported
-(s22/5.10 is not wired yet). A system update changes the release/BTF/kallsyms
-layout and therefore needs a newly generated and verified profile; see
+Other firmware/models without an exact or compatible profile fail closed as
+unsupported (s22/5.10 is not wired yet). Same-KMI updates can try the
+compatibility fallback first; if offsets changed, a newly generated and
+verified profile is still required. See
 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md) for profile generation, safety
 limits and the current verification record.
 

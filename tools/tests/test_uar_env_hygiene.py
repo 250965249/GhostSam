@@ -46,7 +46,7 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn(b"GHOSTSAM_KSU_PACKAGE", daemon)
         self.assertIn(b"late-load: driver not ready after 15s", daemon)
 
-    def test_unverified_ksu_variants_stay_locked_for_uar(self):
+    def test_uar_exposes_next_and_sukisu_but_not_maplesu(self):
         settings = (
             REPO
             / "app/app/src/main/java/com/snothin/ghostsam/data/prefs/SettingsPrefs.kt"
@@ -63,17 +63,21 @@ class UarEnvHygieneTests(unittest.TestCase):
             / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/KsudAssets.kt"
         ).read_text(encoding="utf-8")
 
+        self.assertIn("PayloadScheme.DfrStandalone -> KsudVariant.entries", settings)
         self.assertIn(
-            "payloadScheme(context) == PayloadScheme.DfrStandalone", settings
+            "PayloadScheme.Uar -> KsudVariant.entries.filter { it.uarUmhAllowed }",
+            settings,
         )
         self.assertIn('Default("default", true)', variants)
-        self.assertIn('Next("next", false)', variants)
-        self.assertIn('SukiSU("sukisu", false)', variants)
+        self.assertIn('Next("next", true)', variants)
+        self.assertIn('SukiSU("sukisu", true)', variants)
+        self.assertIn('MapleSU("maplesu", false)', variants)
         screen = (
             REPO
             / "app/app/src/main/java/com/snothin/ghostsam/ui/screen/SettingsScreen.kt"
         ).read_text(encoding="utf-8")
-        self.assertIn("SettingsPrefs.supportsKsudVariant(context)", screen)
+        self.assertIn("SettingsPrefs.allowedKsudVariants(context)", screen)
+        self.assertIn("fun supportsKsudVariant(context: Context)", settings)
         self.assertIn(
             "KsudAssets.assetPath(SettingsPrefs.effectiveKsudVariant(context))",
             pack,
@@ -112,8 +116,9 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("ksu_env_variant", ksu)
         self.assertIn("ksu_env_package", ksu)
         self.assertIn("ksu_package_name_valid", ksu)
-        self.assertIn("KSU_UAR_ALLOW_NEXT    0", ksu)
-        self.assertIn("KSU_UAR_ALLOW_SUKISU  0", ksu)
+        self.assertIn("KSU_UAR_ALLOW_NEXT    1", ksu)
+        self.assertIn("KSU_UAR_ALLOW_SUKISU  1", ksu)
+        self.assertIn("KSU_UAR_ALLOW_MAPLESU 0", ksu)
         self.assertIn("ksu_variant_uar_supported", ksu)
         self.assertIn("KSU_VERSION_PATCHED 32841U", ksu)
         self.assertIn("ksu_files_equal", ksu)
@@ -138,6 +143,25 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("ksu_env_package(variant, &pkg)", source)
         self.assertIn("FAKE_ENV_VARIANT", source)
         self.assertIn("FAKE_ENV_PACKAGE", source)
+
+    def test_uar_profile_has_exact_then_compatible_fallback(self):
+        source = (
+            REPO / "exploit/src/chains/uar/uar_profile.c"
+        ).read_text(encoding="utf-8")
+        header = (
+            REPO / "exploit/src/chains/uar/uar_profile.h"
+        ).read_text(encoding="utf-8")
+        umh = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('sscanf(release, "%d.%d-android%d-%d"', source)
+        self.assertIn('static const char marker[] = "-abogki"', source)
+        self.assertIn("profile_releases_compatible", source)
+        self.assertIn("ambiguous compatible built-in profiles", source)
+        self.assertIn("p->verified = 0", source)
+        self.assertIn("match=%s verified=%u", umh)
+        self.assertIn("Compatible fallback hits have verified cleared", header)
 
     def test_stage_bc_has_decoy_safe_miss_path(self):
         decoy = (
