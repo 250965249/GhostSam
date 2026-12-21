@@ -4,7 +4,8 @@
 > ADB runner 已接入；SM-S948U1 仍为静态定标**。SM-S9380 已完成历史 7 个干净
 > boot 及 One UI 9 的 `root_proof` / 安全退出验证，当前不承诺 5 秒级稳定耗时；
 > One UI 9 独立 no-KSU 初测为 6.84 秒，App 本地整链初测为 12.4 秒；当前发布
-> `auto-20261221-1253` 内嵌 runner 的 blind no-KSU 整链复验为 16.27 秒。
+> `auto-20261221-1631` 的 App-local SukiSU-Nova 整链实测为 15.3 秒，
+> root proof、ksud late-load 与管理器识别均通过。
 > UAR 已开放 KernelSU-Next 供用户侧真机测试，SukiSU-Nova 已完成 One UI 9
 > 真机 late-load，
 > MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
@@ -307,9 +308,37 @@ Stage B 固定池同时用历史命中最好的
 Stage C 均成功、daemon socket 为 `root` 且命令输出 `uid=0(root)`；但 root
 proof 被写入 App 私有目录时返回 `Operation not permitted`，随后
 `root_proof read errno=22` 终止，ksud 未执行，SukiSU 管理器保持未安装。该结果
-说明临时 root 已建立但完整提权尚未完成；现已把 App-local 的
-`GHOSTSAM_ROOT_PROOF_PATH` 恢复为公共临时 nonce 路径，下一步需构建新 APK 后
-再次实测确认 ksud late-load。
+说明临时 root 已建立但完整提权尚未完成。
+
+提交 `abb714f` 将 App-local 的 `GHOSTSAM_ROOT_PROOF_PATH` 恢复为公共临时
+nonce 路径，保留普通文件、`uid=0`、`gid=0` 与本次 nonce 校验，并由同一
+root daemon 在校验后立即删除。Actions run `50845298583` 全部成功并发布
+`auto-20261221-1631`：`GhostSam_20261221-1631.apk` 为 43228383 字节，
+SHA-256 为
+`af6eb1512b0169d5d66b07f823620eb5ec7d949413749c7fa0134e090802036e`；内嵌
+`lib/arm64-v8a/libgsuar.so` 与 `assets/payloads/s9380/preload.so` 的
+SHA-256 分别为
+`766014d6898fb55d93fdd5d70fef57865bccf0a80f0ca259db442f9a9cfbda26`、
+`6eb3bb69dac28f14a14c8285b8c5f7a705ea0d1d1c35de322aacbf6dd9eee8be`。
+
+用该 APK 在 SM-S9380 / `S9380ZCUFDZL4` 的 Local UAR 默认 SukiSU-Nova
+（`com.sukisu.nova`）上复测：
+
+- Stage A 第 19 次命中，Stage B 第 7 次 `write ok`，Stage C 第 11 次触发；
+- `root client proof: root_proof owner uid=0 gid=0`，随后
+  `GHOSTSAM_KSUD_COPY_OK`；
+- `kernelsu driver verified version=35198 uapi=7 flags=0x5
+  (su_allow=1 enable=1)`、`kernelsu late-load succeeded`，App 显示成功并以
+  `exit 0` 完成，耗时 `15.3s`；
+- SukiSU-Nova 管理器实际显示 `LKM · 工作中`、驱动 `35198-7`，shell 侧
+  `/proc/modules` 同时可见 `kernelsu 499712 1 - Live`；
+- 全程 boot ID 未变化，结束后 SELinux 为 `Enforcing`，`/data/local/tmp`
+  只剩系统 `dalvik-cache`，无固定 `root_proof`、`ksud`、`.ksud-stage` 或
+  `temp_su.sock` 残留。
+
+本次日志中的 `sh: can't create /data/adb/ghostsam-boot.log.tmp: Operation not
+permitted` / `ROOT_MIRROR_WARN rc=1` 是可选 boot 状态镜像失败，不影响已经
+通过的 root proof 与 ksud late-load。
 
 #### 2026-12-21 发布级回归（`auto-20261221-1253`）
 
@@ -432,12 +461,14 @@ Stage B/C 重试并仍需满足同一安全边界。
   初测完成 2 个成功干净 boot（6.84 / 12.4 秒）和 1 个 decoy 安全退出 boot；
   本轮另取得 forced-blind `13.35s` / `21.60s` / `27.27s` 与同路径 KernelSU
   `14.31s` 样本；slabinfo-aware 路径取得 SukiSU-Nova `18.53s` 样本，发布
-  runner 的 blind no-KSU 复验为 `16.27s`，仍应继续做更多 boot 复验。
+  runner 的 blind no-KSU 复验为 `16.27s`，`auto-20261221-1631` App-local
+  SukiSU-Nova 整链复验为 `15.3s`，仍应继续做更多 boot 复验。
 - **不是 5 秒级承诺**：无 decoy 的 3.25 秒结果伴随随机 miss 后 panic；当前
   One UI 9 standalone `root_proof` 为 6.84 秒，App 本地整链验证值为 12.4 秒；
   本轮 forced-blind 样本为 13.35–27.27 秒，发布 runner 复验为 16.27 秒；
-  One UI 8.5 历史 App 本地验证值为 9.1 秒，快速路径原型为 15.2 秒。优化
-  必须保留 decoy 安全层，不能以稳定性换速度。
+  `auto-20261221-1631` App-local SukiSU-Nova 整链复验为 15.3 秒；One UI 8.5
+  历史 App 本地验证值为 9.1 秒，快速路径原型为 15.2 秒。优化必须保留 decoy
+  安全层，不能以稳定性换速度。
 - **OOB / UAF 与 decoy 边界**：`CONFIG_PANIC_ON_OOPS=y`。decoy 已覆盖已知的
   hazardous purge miss 路径，历史安全层回归完成 7 boot / 0 意外重启验证，
   但 `topup=4096` 的 One UI 9 A/B 已在 Stage B 观测到重启，且
