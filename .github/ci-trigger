@@ -1,1 +1,1 @@
-manual rerun 2026-12-21T00:20Z: UAR channel (CVE-2026-143204) + S25 Ultra S9380ZCSDCZH1 adaptation; rebuild APK.
+manual rerun 2026-12-21T01:20Z: UAR: skip low-load gate and longer timeouts for S9380.

@@ -354,6 +354,7 @@
     <string name="exploit_log_uptime_failed">开机时长不足（需 %1$ds，当前 %2$s）</string>
     <string name="exploit_log_load_passed">负载检查通过</string>
     <string name="exploit_log_load_disabled">负载检查已关闭</string>
+    <string name="exploit_log_load_uar_skipped">UAR 方案：跳过低负载检查，直接执行</string>
     <string name="exploit_log_load_high">负载过高（%1$s），等待 %2$ds 后放弃</string>
     <string name="exploit_log_load_unreadable">无法读取设备负载（/proc/loadavg 不可用）</string>
     <string name="exploit_log_staged">已写入 /data/local/tmp</string>

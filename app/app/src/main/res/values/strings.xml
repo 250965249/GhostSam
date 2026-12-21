@@ -354,6 +354,7 @@
     <string name="exploit_log_uptime_failed">uptime below minimum (%1$ds, now %2$s)</string>
     <string name="exploit_log_load_passed">load gate passed</string>
     <string name="exploit_log_load_disabled">load gate disabled</string>
+    <string name="exploit_log_load_uar_skipped">UAR scheme: skipping the low-load gate</string>
     <string name="exploit_log_load_high">load too high (%1$s), giving up after %2$ds</string>
     <string name="exploit_log_load_unreadable">cannot read device load (/proc/loadavg unavailable)</string>
     <string name="exploit_log_staged">written to /data/local/tmp</string>
