@@ -2,7 +2,7 @@ package com.snothin.ghostsam.data.channel
 
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
-import android.os.Process
+import android.os.Process as AndroidProcess
 import android.os.SystemClock
 import java.io.IOException
 import java.io.InputStream
@@ -30,7 +30,7 @@ object LocalSuDaemon {
     }
 
     private fun derivedLocalUarPath(): String {
-        val userId = Process.myUid() / 100_000
+        val userId = AndroidProcess.myUid() / 100_000
         return "/data/user/$userId/${BuildConfig.APPLICATION_ID}/files/uar-local/" +
             Contract.SOCKET.substringAfterLast('/')
     }

@@ -302,6 +302,10 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("LocalSuDaemon.configure(socketPath(context))", backend)
         self.assertIn("derivedLocalUarPath()", local_su)
         self.assertIn("LocalSocketAddress(path", local_su)
+        self.assertIn("import android.os.Process as AndroidProcess", local_su)
+        self.assertIn("AndroidProcess.myUid()", local_su)
+        self.assertNotIn("import android.os.Process\n", local_su)
+        self.assertIn("LocalSocketProcess(private val socket: LocalSocket) : Process()", local_su)
 
     def test_uar_profile_has_exact_then_compatible_fallback(self):
         source = (
