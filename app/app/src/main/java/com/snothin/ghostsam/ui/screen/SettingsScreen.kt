@@ -686,7 +686,7 @@ private fun LazyListScope.ParamsBlock(
                 thickness = 0.5.dp,
                 color = MiuixTheme.colorScheme.outline.copy(alpha = 0.3f),
             )
-            if (!standaloneRoute) {
+            if (!standaloneRoute && state.payloadScheme != PayloadScheme.Uar) {
             SwitchPreference(
                 title = stringResource(R.string.settings_boot_stabilize),
                 summary = stringResource(R.string.settings_boot_stabilize_summary),
