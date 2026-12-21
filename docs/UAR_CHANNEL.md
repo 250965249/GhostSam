@@ -129,6 +129,22 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
 时干净退出；`SAFE_MISS` 真正由 decoy 吸收后自动重试成功的分支尚未在真机上
 直接观测。`DECOY_PAIRS=2048` 只成功过一次，默认值保持 6144。
 
+2026-12-21 的 App-local 回归（SM-S9380 `S9380ZCSDCZH1`）进一步修复了
+`maps[]` 顺序回归：`u` CPU 映射移至末尾，使 profile 的
+`fast_stage_a_map=0` 重新指向 `r0`。在干净 boot 上：
+
+- App UID / Local UAR：Stage A 第 16 次命中，`BLIND_PREDRAIN=20000`，
+  Stage B 第 5 次 `write ok`，Stage C `C-try 1` 触发，root proof 成功；
+  App 记录 `result=Succeeded`、`exit 0`，总耗时 `9.1s`。
+- 独立 shell 直测：Stage A 第 5 次命中，Stage B 第 7 次 `write ok`，
+  Stage C `C-try 4` 触发，`EXIT=0`，总耗时约 `11.3s`。
+
+该轮回归没有重复构建 APK：在已安装 App 上热替换了由同一源码构建的
+Stage A/B/C runner；旧 APK 内仍是旧 helper 资产，因此仅将测试 runner 的
+helper 路径重定向到已推送的新版 `su_daemon`。验证完成后已将重新编译的
+`app/app/src/main/assets/payloads/s9380/{preload.so,su_daemon}` 写回仓库，
+正式 APK 构建会直接携带这两个固定版本。
+
 ## 3. 运行方式
 
 1. App：设置 → Root 方式 → **UAR**（会保存 `payload_scheme=Uar`）。
@@ -155,8 +171,10 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
      `GHOSTSAM_KSUD_SOURCE` 复制到 `/data/local/tmp/ksud`，再执行
      `ksu_stage_load()` + `umh_request_ksu()`。Shell/ADB 模式保持原路径。
    - App 本地模式通过 `GHOSTSAM_BOOT_STATE_PATH` 把 boot claim 状态放进私有
-     文件；App 的 CPU 集合若使 profile 的 `r0` 无效，则自动选用探测到的
-     `a45`。读不到 `/proc/slabinfo` 时 Stage B 使用 `free_est=1024` 的保守估算。
+     文件；S9380 App cpuset 允许 `r0`（0/1/2/3），`u` 映射放在表尾，因此
+     profile 的 `fast_stage_a_map=0` 仍指向 `r0`。若当前 cpuset 使 `r0`
+     无效，再按探测结果选择其他合法映射。读不到 `/proc/slabinfo` 时 Stage B
+     使用 `free_est=1024` 的保守估算。
 
 ### 返回码
 
@@ -188,6 +206,12 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
   生成 profile、快速时序并完成真机验证；跨 KMI 的新内核直接 fail-closed。
 - **KSud variant**：UAR 开放 KernelSU、KernelSU-Next、SukiSU-Nova；
   Next / SukiSU 目前是用户自测入口，不计入维护者已验证矩阵；MapleSU 仍关闭。
+  KernelSU 的 Kbuild version code 是 `30000 + git rev-list --count HEAD`，
+  auto-build 拉取新的 producer payload 后会自然漂移，因此 `su_daemon`
+  改为按各变体区间校验（Default `32601..32999`、Next `33000..34999`、
+  SukiSU `35000..35999`、MapleSU 精确 `32650`），同时只接受 UAPI `6..7`
+  且带 `SU_ALLOW | ENABLE` flag 的控制面。当前 KernelSU
+  `3.3.2-76 / 32843 / UAPI 7` 已实测通过。
 - **与 DFRoot 的边界**：公开 DFRoot 使用 DirtyFrag/CVE-2026-43284，并非 UAR。
   GhostSam 仅复用了它的 App-hosted native runner 方式，没有替换或混用 UAR
   漏洞原语。

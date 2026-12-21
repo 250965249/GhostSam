@@ -188,9 +188,10 @@ GhostSam 的 `su_daemon` / `ksud` late-load 流程。没有精确项时，可使
 其中 KernelSU-Next 和 SukiSU-Nova 面向用户侧真机测试开放，尚不作为已真机
 验证承诺；MapleSU 仍保持门控关闭。
 App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进 App
-私有目录，再直接执行随 APK 提取的 `libgsuar.so`。在 App 的 4-CPU
-cpuset 下，Stage A 自动选用有效映射（S9380 为 `a45`）；无法读取
-`/proc/slabinfo` 时 Stage B 使用保守的固定空闲量估算。
+私有目录，再直接执行随 APK 提取的 `libgsuar.so`。S9380 App cpuset 允许
+`r0`（0/1/2/3），`u` 映射放在表尾，`fast_stage_a_map=0` 不会漂移；无法读取
+`/proc/slabinfo` 时 Stage B 使用保守的固定空闲量估算。2026-12-21 的 App UID
+干净 boot 回归已以 `9.1s`、`exit 0` 完成，独立原生直测为 `11.3s`。
 
 既无精确也无兼容 profile 的其他固件/机型 fail-closed 返回 unsupported
 （s22 5.10 暂未接入）。同 KMI 系统更新可先尝试兼容回退；若偏移已经改变，

@@ -208,9 +208,11 @@ remains gated off.
 For UAR the app stages the root helper, `ksud`, and boot-state file in private
 app storage, then executes `libgsuar.so` directly from `nativeLibraryDir`.
 Fast Stage A runs up to 32 attempts and falls through to the generic scan on a
-miss (`FAST_STAGE_A_MISS`). Under the app's four-CPU cpuset it automatically
-uses the valid `a45` role mapping; when `/proc/slabinfo` is unreadable, Stage B
-uses a conservative fixed free-slab estimate.
+miss (`FAST_STAGE_A_MISS`). On S9380 the app cpuset permits `r0` (0/1/2/3);
+the `u` mapping stays at the end of the table so `fast_stage_a_map=0` remains
+`r0`; when `/proc/slabinfo` is unreadable, Stage B uses a conservative fixed
+free-slab estimate. A clean-boot App-UID regression completed with `exit 0` in
+`9.1s` on 2026-12-21 (standalone native run: `11.3s`).
 
 Other firmware/models without an exact or compatible profile fail closed as
 unsupported (s22/5.10 is not wired yet). Same-KMI updates can try the
