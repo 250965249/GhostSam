@@ -119,6 +119,25 @@ class ProfileSchemaTests(unittest.TestCase):
         self.assertEqual(text, up.dump_profile(profile))
         self.assertEqual(json.loads(up.dump_profile(loaded)), loaded)
 
+    def test_s9380_oneui9_profile_is_device_verified(self):
+        path = (REPO / "exploit" / "profiles" / "uar" / "s9380" /
+                "s9380-fdzl4-6.6.127.json")
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            profile["release"],
+            "6.6.127-android15-8-pf6bcb69-abogkiS9380ZCUFDZL4-4k",
+        )
+        self.assertEqual(profile["chain"], "umh-61821")
+        self.assertEqual(profile["verified"], 1)
+        self.assertEqual(profile["slide_min"], "0x0")
+        up.validate_profile(profile)
+        series_table = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/device/"
+            "SeriesTable.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"S9380ZCSDCZH1"', series_table)
+        self.assertIn('"S9380ZCUFDZL4"', series_table)
+
     def test_invalid_profile_rejected(self):
         bad = _synthetic_profile()
         del bad["sym_sock_ofree"]

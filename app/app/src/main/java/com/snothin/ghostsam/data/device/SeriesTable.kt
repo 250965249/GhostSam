@@ -143,6 +143,7 @@ internal object SeriesTable {
             ),
             builds = setOf(
                 "S9380ZCSDCZH1",
+                "S9380ZCUFDZL4",
             ),
         ),
     )

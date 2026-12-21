@@ -83,14 +83,15 @@ Shipped KMIs:
 
 ### UAR chain (matched by kernel profile)
 
-UAR prefers an exact `uname -r` profile match. If none exists, it may reuse the
-unique bundled profile for the same device model and the same kernel
-`major.minor` plus Android KMI, logging `match=compat` and treating the trial
-as `verified=0`. Different models/KMIs or ambiguous candidates still fail
-closed. The bundled SM-S9380 `S9380ZCSDCZH1` profile is device-verified for the
-UMH root path; the SM-S948U1 `S948USQU6ZZKU` profile remains statically
-calibrated. See [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md) for the profile
-format, verification scope, timings and safety notes.
+UAR prefers an exact `uname -r` profile match. If none exists, it reuses the
+closest bundled kernel patch release for the same device model, kernel
+`major.minor` and Android KMI, logging `match=compat` and treating the trial as
+`verified=0` (equal distances prefer `verified` and then the newer release
+string). Different models or KMIs still fail closed. The bundled SM-S9380
+`S9380ZCSDCZH1` and `S9380ZCUFDZL4` profiles are device-verified for the UMH
+root path; the SM-S948U1 `S948USQU6ZZKU` profile remains statically calibrated. See
+[docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md) for the profile format, verification
+scope, timings and safety notes.
 
 ## Repository layout
 
@@ -183,17 +184,25 @@ safe subset.
 A third payload scheme added by the fork: choose **UAR** as the root method in
 Settings (env `GHOSTSAM_CHAIN=uar`). It prefers an exact kernel profile release
 match and reuses GhostSam's `su_daemon` / `ksud` late-load flow. When no exact
-profile exists, a unique profile with the same device model, kernel
+profile exists, the closest patch release with the same device model, kernel
 `major.minor`, and Android KMI can be used as a logged compatibility attempt.
-Two profiles are bundled:
+Three profiles are bundled:
 
 - **SM-S9380 `S9380ZCSDCZH1`** (6.6.98 p5a696e2, s9380 / S25 Ultra,
-  UAR-only) — device-verified. Its `umh-61821` chain uses Stage A for the UAR
-  reclaim, Stage B for `selinux_state.permissive`, and Stage C for a
-  `sock_wfree -> ... -> call_usermodehelper_exec_work` UMH root. It does not
-  write a committed cred, avoiding Samsung KDP's `cred_jar_ro` panic path.
+  One UI 8.5) — device-verified.
+- **SM-S9380 `S9380ZCUFDZL4`** (6.6.127 pf6bcb69, s9380 / S25 Ultra,
+  One UI 9 / Android 17) — device-verified on 2026-12-21. The new kernel has
+  the same BTF structure geometry as 6.6.98, with updated symbol addresses.
+  Standalone no-KSU root completed in `6.84s`; the App-UID Local UAR path
+  loaded KernelSU `32843 / UAPI 7` and restored SELinux to enforcing in
+  `12.4s`.
 - SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c, s26) — statically calibrated,
   not yet device-verified.
+
+The SM-S9380 `umh-61821` chain uses Stage A for the UAR reclaim, Stage B for
+`selinux_state.permissive`, and Stage C for a `sock_wfree -> ... ->
+call_usermodehelper_exec_work` UMH root. It does not write a committed cred,
+avoiding Samsung KDP's `cred_jar_ro` panic path.
 
 The `umh-61821` path includes the upstream deterministic decoy OOO safety layer
 and profile-selected fast timings. On SM-S9380, 7 clean-boot standalone runs
@@ -210,9 +219,13 @@ app storage, then executes `libgsuar.so` directly from `nativeLibraryDir`.
 Fast Stage A runs up to 32 attempts and falls through to the generic scan on a
 miss (`FAST_STAGE_A_MISS`). On S9380 the app cpuset permits `r0` (0/1/2/3);
 the `u` mapping stays at the end of the table so `fast_stage_a_map=0` remains
-`r0`; when `/proc/slabinfo` is unreadable, Stage B uses a conservative fixed
-free-slab estimate. A clean-boot App-UID regression completed with `exit 0` in
-`9.1s` on 2026-12-21 (standalone native run: `11.3s`).
+`r0`; when `/proc/slabinfo` is unreadable, Stage B uses persistent blind
+predrain and spare top-up pools. A clean-boot App-UID regression on One UI 8.5
+completed with `exit 0` in `9.1s` on 2026-12-21 (standalone native run:
+`11.3s`). On One UI 9 the verified App-UID run completed with KernelSU
+late-load and enforcing SELinux in `12.4s`; the standalone no-KSU run completed
+in `6.84s`. Stage B/C now allow up to 256 safe retries, and the
+slabinfo-aware path reserves up to 2048 kmalloc-512 top-up sockets.
 A 2026-12-21 App-UID fast-path prototype overlapped more preparation work,
 but random Stage B/C retries pushed the run to `15.2s`; it was not merged.
 The shipped path keeps the deterministic decoy safety layer, and a

@@ -1,9 +1,9 @@
 # UAR 提权通道（CVE-2026-143204）
 
-> 状态：**SM-S9380 UMH 路径已真机验证；App 本地无 ADB runner 已接入；SM-S948U1
-> 仍为静态定标**。SM-S9380
-> 已完成 7 个干净 boot 的 `root_proof` / 安全退出验证，当前不承诺 5 秒级
-> 稳定耗时；App 本地整链当前已验证值为 9.1 秒，5 秒内目标仍在研究。UAR 已开放
+> 状态：**SM-S9380 One UI 8.5 / One UI 9 UMH 路径均已真机验证；App 本地无
+> ADB runner 已接入；SM-S948U1 仍为静态定标**。SM-S9380 已完成历史 7 个干净
+> boot 及 One UI 9 的 `root_proof` / 安全退出验证，当前不承诺 5 秒级稳定耗时；
+> One UI 9 独立 no-KSU 为 6.84 秒，App 本地整链验证值为 12.4 秒。UAR 已开放
 > KernelSU-Next / SukiSU-Nova 供用户侧真机测试，
 > MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
 
@@ -31,10 +31,11 @@ socket 浅拷贝父 socket 的 OOO（out-of-order）RB 树，随后子 socket �
 
 ## 2. 支持的机型与 profile
 
-UAR 链**优先精确匹配 `uname -r`**；没有精确项时，允许复用同机型、同内核
-`major.minor` 且同 Android KMI 的唯一内置 profile 做兼容尝试。兼容命中日志
-明确打印 `match=compat`，并把 `verified` 降为 `0`，不会冒充已对新内核验证。
-跨机型、跨 Android KMI、release 格式无法判断兼容性，或存在多个候选时仍
+UAR 链**优先精确匹配 `uname -r`**；没有精确项时，会在同机型、同内核
+`major.minor` 且同 Android KMI 的内置 profile 中选择 patch 版本距离最近的
+一项做兼容尝试（距离相同优先 `verified`，再按 release 字符串确定性选取）。
+兼容命中日志明确打印 `match=compat`，并把 `verified` 降为 `0`，不会冒充已在
+新内核验证。跨机型、跨 Android KMI 或 release 格式无法判断兼容性时仍
 fail-closed，不发起任何内核写。
 
 当前随仓库内置的 profile：
@@ -42,14 +43,15 @@ fail-closed，不发起任何内核写。
 | 文件 | 机型 / 固件 | 内核 release | `verified` |
 | --- | --- | --- | --- |
 | `exploit/profiles/uar/s26/s948u1-s948usqu6zzku-6.12.69.json` | SM-S948U1（S26 Ultra）· `S948USQU6ZZKU`（One UI 9.5 beta） | `6.12.69-android16-6-p964381c-abogkiS948USQU6ZZKU-4k` | `0` |
+| `exploit/profiles/uar/s9380/s9380-fdzl4-6.6.127.json` | SM-S9380（S25 Ultra）· `S9380ZCUFDZL4`（One UI 9） | `6.6.127-android15-8-pf6bcb69-abogkiS9380ZCUFDZL4-4k` | `1` |
 | `exploit/profiles/uar/s9380/s9380-zh1-6.6.98.json` | SM-S9380（S25 Ultra）· `S9380ZCSDCZH1`（One UI 8.5） | `6.6.98-android15-8-p5a696e2-abogkiS9380ZCSDCZH1-4k` | `1` |
 
 每个 profile 均由对应 build 的真实 `boot.img` 解出的 kernel：BTF 取结构偏移，
 kallsyms 取符号；`verified=1` 只表示该精确 release 已完成对应链路的真机验证。
-s9380 的 6.6.98 kernel 结构偏移与 6.12 不同（例如
+s9380 的 6.6.98 与 6.6.127 具有相同 BTF 结构偏移（例如
 `tcp_sock.out_of_order_queue` 0x858、`sk_omem_alloc` 0x148、
-`sk_buff_fclones` skb2 0xf0 / fclone_ref 0x1e0），全部由 profile 携带，
-链逻辑不含硬编码结构偏移。
+`sk_buff_fclones` skb2 0xf0 / fclone_ref 0x1e0），但 6.6.127 的内核符号
+地址全部重新定标；全部字段由 profile 携带，链逻辑不含硬编码结构偏移。
 
 SM-S9380 当前使用 `umh-61821`：
 
@@ -149,6 +151,32 @@ helper 路径重定向到已推送的新版 `su_daemon`。验证完成后已将�
 `app/app/src/main/assets/payloads/s9380/{preload.so,su_daemon}` 写回仓库，
 正式 APK 构建会直接携带这两个固定版本。
 
+#### 2026-12-21 One UI 9 新内核定标与回归
+
+设备升级至 `S9380ZCUFDZL4` / Android 17 后，从三星 FUS 下载同版本 AP，
+解出 `boot.img` 与本机上报的
+`6.6.127-android15-8-pf6bcb69-abogkiS9380ZCUFDZL4-4k` 精确一致；
+`boot.img` SHA-256 为
+`dd138b8cb45e13ce90a6d16a73fc0db82150f46537209e21430161425755d28d`。
+新 profile 由该内核的 BTF 与 115163 条 kallsyms 重新生成，所有结构偏移与
+6.6.98 相同，11 个 profile 内核符号地址全部更新；slide 窗口继续显式允许 `nokaslr`
+的 `slide=0`。
+
+- 干净 boot 的 shell / no-KSU 直测：Stage A 第 1 次命中，Stage B 第 3 次
+  写中，Stage C 第 2 次触发，`root_proof` 为 `uid=0(root)`，总耗时 `6.84s`。
+- 干净 boot 的 App UID / Local UAR：runner 以 `u0_a423` 执行，无法读取
+  `/proc/slabinfo`，走 `BLIND_PREDRAIN=20000`；Stage B 第 4 次写中，
+  Stage C 第 9 次触发，KernelSU `32843 / UAPI 7` late-load 成功，SELinux
+  恢复 `Enforcing`，App 记录 `result=Succeeded`，总耗时 `12.4s`。
+- 首次 shell 尝试在 64 次上限内出现 1 次 `STAGEB_SAFE_MISS`，decoy 安全吸收
+  hazardous purge 后继续重试至上限，未重启但最终 `WRITE_FAIL`。因此 Stage
+  B/C 的安全重试上限提高到 256；可读 slabinfo 的路径将 kmalloc-512 top-up
+  上限提高到 2048 个对象以减少 reclaim miss。
+
+App UID 回归同样没有重复构建 APK：在已安装 App 中热替换了由当前源码编译的
+`libgsuar.so`，helper 与 `ksud` 使用仓库同版本资产。正式发布构建将携带同一
+profile 与 runner 源码。
+
 #### 2026-12-21 快速路径原型对照（未合入）
 
 同日另测了一版 App UID 快速路径原型：blind predrain 并行化、decoy 与
@@ -171,7 +199,8 @@ Stage B/C 重试并仍需满足同一安全边界。
    变量，命中则调用 `uar_run_exploit()`：
    - 依次检查 `CVE143204_PROFILE` / `--profile` 指定的 JSON，否则优先按完整
      `uname -r` 匹配内置 `uar_builtin_profiles[]`，未命中时再按“同机型、同内核
-     `major.minor`、同 Android KMI、候选唯一”回退并记录 `match=compat`；
+     `major.minor`、同 Android KMI、patch 距离最近”回退并记录
+     `match=compat`；
    - 校验 profile（format/CVE/arch/page size/slide 窗口/必要符号/结构几何），
      再做同一 boot 防重入 `boot_claim()`；无匹配 profile → 返回 2；
    - UAR 触发 → Stage A reclaim/KASLR 泄露 → Stage B 只写
@@ -188,7 +217,8 @@ Stage B/C 重试并仍需满足同一安全边界。
      文件；S9380 App cpuset 允许 `r0`（0/1/2/3），`u` 映射放在表尾，因此
      profile 的 `fast_stage_a_map=0` 仍指向 `r0`。若当前 cpuset 使 `r0`
      无效，再按探测结果选择其他合法映射。读不到 `/proc/slabinfo` 时 Stage B
-     使用 `free_est=1024` 的保守估算。
+     使用 20000 个常驻 blind predrain 对象与每轮 spare top-up；可读时按
+     slabinfo 空闲量 predrain，并最多预留 2048 个 kmalloc-512 top-up 对象。
 
 ### 返回码
 
@@ -201,13 +231,15 @@ Stage B/C 重试并仍需满足同一安全边界。
 
 ## 4. 限制与风险（务必阅读）
 
-- **验证范围**：SM-S9380 `S9380ZCSDCZH1` 的 `root_proof`、安全退出和 KDP
-  绕过已真机验证；SM-S948U1 `S948USQU6ZZKU`（6.12）仍只有真实内核镜像的静态
-  定标。最终 8 线程 decoy 已完成 3 个成功干净 boot（7.39 / 9.1 / 约 11.3 秒），
-  仍需多 boot 复验。
+- **验证范围**：SM-S9380 `S9380ZCSDCZH1` 与 `S9380ZCUFDZL4` 的
+  `root_proof`、安全退出、KDP 绕过和 KernelSU late-load 已真机验证；
+  SM-S948U1 `S948USQU6ZZKU`（6.12）仍只有真实内核镜像的静态定标。One UI 9
+  已完成 2 个成功干净 boot（6.84 / 12.4 秒）和 1 个 decoy 安全退出 boot，
+  仍应继续做多 boot 复验。
 - **不是 5 秒级承诺**：无 decoy 的 3.25 秒结果伴随随机 miss 后 panic；当前
-  standalone 最快 `root_proof` 为 7.39 秒，App 本地整链验证值为 9.1 秒，
-  快速路径原型为 15.2 秒。优化必须保留 decoy 安全层，不能以稳定性换速度。
+  One UI 9 standalone `root_proof` 为 6.84 秒，App 本地整链验证值为 12.4 秒；
+  One UI 8.5 历史 App 本地验证值为 9.1 秒，快速路径原型为 15.2 秒。优化必须
+  保留 decoy 安全层，不能以稳定性换速度。
 - **OOB / UAF 与 decoy 边界**：`CONFIG_PANIC_ON_OOPS=y`。decoy 已覆盖已知的
   hazardous purge miss 路径，并完成 7 boot / 0 意外重启验证，但
   `SAFE_MISS` 自动重试成功仍未直接观测，不能视为对任意内核异常的安全保证。

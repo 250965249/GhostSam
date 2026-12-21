@@ -162,10 +162,15 @@ class UarEnvHygieneTests(unittest.TestCase):
             REPO / "exploit/src/chains/uar/uar_umh.c"
         ).read_text(encoding="utf-8")
 
-        self.assertIn('sscanf(release, "%d.%d-android%d-%d"', source)
+        self.assertIn('sscanf(release, "%d.%d%n"', source)
         self.assertIn('static const char marker[] = "-abogki"', source)
+        self.assertIn("profile_release_parse", source)
         self.assertIn("profile_releases_compatible", source)
-        self.assertIn("ambiguous compatible built-in profiles", source)
+        self.assertIn("profile_release_distance", source)
+        self.assertIn("profile_candidate_preferred", source)
+        self.assertIn("candidate_dist != best_dist", source)
+        self.assertIn("candidate->verified > best->verified", source)
+        self.assertNotIn("ambiguous compatible built-in profiles", source)
         self.assertIn("p->verified = 0", source)
         self.assertIn("match=%s verified=%u", umh)
         self.assertIn("Compatible fallback hits have verified cleared", header)
@@ -193,6 +198,10 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("STAGEC_SAFE_MISS", source)
         self.assertIn("FAST_STAGE_A_MISS; continuing generic fallback", source)
         self.assertNotIn("FAST_STAGE_A_EXHAUSTED", source)
+        self.assertIn("#define MAX_WRITE_TRIALS       256U", source)
+        self.assertIn("#define WRITE_SPARE_TARGET     2048U", source)
+        self.assertEqual(source.count("trial < MAX_WRITE_TRIALS"), 2)
+        self.assertIn("spare_target = WRITE_SPARE_TARGET;", stage_b)
 
     def test_app_hosted_uar_runs_without_adb(self):
         backend = (

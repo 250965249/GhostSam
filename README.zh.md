@@ -75,11 +75,13 @@ App 按设备内核选择对应模块。随包支持的 KMI：
 
 ### UAR 链（按内核 profile 匹配）
 
-UAR 优先精确匹配 `uname -r`；没有精确项时，可复用同机型、同内核
-`major.minor` 且同 Android KMI 的唯一内置 profile，并记录 `match=compat`、
-把本次尝试标为 `verified=0`。跨机型/KMI 或存在多个候选时仍 fail-closed。
-内置的 SM-S9380 `S9380ZCSDCZH1` profile 已通过 UMH root 路径真机验证；
-SM-S948U1 `S948USQU6ZZKU` profile 仍为静态定标。profile 格式、验证范围、
+UAR 优先精确匹配 `uname -r`；没有精确项时，会在同机型、同内核
+`major.minor` 且同 Android KMI 的内置 profile 中选择 patch 版本距离最近的
+一项做兼容尝试（距离相同优先 `verified`，再按 release 字符串确定性选取），
+并记录 `match=compat`、把本次尝试标为 `verified=0`。跨机型/KMI 或 release
+格式无法判断兼容性时仍 fail-closed。内置的 SM-S9380 `S9380ZCSDCZH1` 与
+`S9380ZCUFDZL4` profile 均已通过 UMH root 路径真机验证；SM-S948U1
+`S948USQU6ZZKU` profile 仍为静态定标。profile 格式、验证范围、
 耗时与安全边界见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
 UAR 的快速 Stage A 最多尝试 32 次；若仍未命中，会打印
 `FAST_STAGE_A_MISS` 并继续通用扫描，不再把一次快速路径 miss 当成整条链失败。
@@ -169,16 +171,23 @@ payload 读取少量由 App 经 ADB 注入的 `GHOSTSAM_*` 环境变量（例如
 fork 新增的第三条 payload 方案：在设置中把 Root 方式选为 **UAR**（环境变量
 `GHOSTSAM_CHAIN=uar`）。它优先精确匹配内核 profile release，并复用
 GhostSam 的 `su_daemon` / `ksud` late-load 流程。没有精确项时，可使用同机型、
-同内核 `major.minor` 且同 Android KMI 的唯一 profile 做兼容尝试。当前内置
-两个 profile：
+同内核 `major.minor` 且同 Android KMI、patch 距离最近的 profile 做兼容尝试。
+当前内置三个 profile：
 
 - **SM-S9380 `S9380ZCSDCZH1`**（6.6.98 p5a696e2，s9380 / S25 Ultra，仅支持
-  UAR）——已真机验证。`umh-61821` 链用 Stage A 完成 UAR reclaim，Stage B
-  写 `selinux_state.permissive`，Stage C 经
-  `sock_wfree -> ... -> call_usermodehelper_exec_work` 启动 UMH root。它不写
-  已提交的 cred，避免三星 KDP 的 `cred_jar_ro` panic 路径。
+  One UI 8.5）——已真机验证。
+- **SM-S9380 `S9380ZCUFDZL4`**（6.6.127 pf6bcb69，s9380 / S25 Ultra，
+  One UI 9 / Android 17）——2026-12-21 真机验证。新内核与 6.6.98 具有相同
+  BTF 结构几何，仅符号地址更新。独立 no-KSU 提权耗时 `6.84s`；App UID 的
+  Local UAR 路径加载 KernelSU `32843 / UAPI 7` 并恢复 SELinux 强制模式，
+  耗时 `12.4s`。
 - SM-S948U1 `S948USQU6ZZKU`（6.12.69 p964381c，s26）——仅静态定标，尚未
   真机验证。
+
+SM-S9380 的 `umh-61821` 链用 Stage A 完成 UAR reclaim，Stage B 写
+`selinux_state.permissive`，Stage C 经
+`sock_wfree -> ... -> call_usermodehelper_exec_work` 启动 UMH root。它不写
+已提交的 cred，避免三星 KDP 的 `cred_jar_ro` panic 路径。
 
 `umh-61821` 路径已移植上游确定性 decoy OOO 安全层，并使用 profile 选择的快速
 时序。SM-S9380 上 7 个干净 boot 的 standalone 测试得到 5 次 `root_proof`
@@ -190,8 +199,12 @@ GhostSam 的 `su_daemon` / `ksud` late-load 流程。没有精确项时，可使
 App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进 App
 私有目录，再直接执行随 APK 提取的 `libgsuar.so`。S9380 App cpuset 允许
 `r0`（0/1/2/3），`u` 映射放在表尾，`fast_stage_a_map=0` 不会漂移；无法读取
-`/proc/slabinfo` 时 Stage B 使用保守的固定空闲量估算。2026-12-21 的 App UID
-干净 boot 回归已以 `9.1s`、`exit 0` 完成，独立原生直测为 `11.3s`。
+`/proc/slabinfo` 时 Stage B 使用 20000 个常驻 blind predrain 对象与 spare
+top-up 池。2026-12-21 的 One UI 8.5 App UID 干净 boot 回归已以 `9.1s`、
+`exit 0` 完成，独立原生直测为 `11.3s`。One UI 9 的 App UID 验证在 `12.4s`
+内完成 KernelSU late-load 且 SELinux 保持强制模式；独立 no-KSU 直测耗时
+`6.84s`。Stage B/C 现允许最多 256 次安全重试，可读 slabinfo 的路径最多预留
+2048 个 kmalloc-512 top-up socket。
 同日测试的 App UID 快速路径原型虽然重叠了更多准备流程，但 Stage B/C
 随机重试增多，最终耗时 `15.2s`，因此未合入。当前发布路径保留确定性 decoy
 安全层，暂不承诺 5 秒内完成端到端提权。
