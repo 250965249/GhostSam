@@ -344,20 +344,20 @@ private fun LazyListScope.SchemeBlock(
     val variantSwitchable = allowedVariants.size > 1
     val selectedVariant =
         if (state.ksudVariant in allowedVariants) state.ksudVariant else KsudVariant.Default
-    val defaultTitle = stringResource(R.string.settings_ksud_variant_default)
-    val nextTitle = stringResource(R.string.settings_ksud_variant_next)
-    val sukisuTitle = stringResource(R.string.settings_ksud_variant_sukisu)
-    val variantItems = allowedVariants.map { variant ->
-        val title = when (variant) {
-            KsudVariant.Default -> defaultTitle
-            KsudVariant.Next -> nextTitle
-            KsudVariant.SukiSU -> sukisuTitle
-            KsudVariant.MapleSU -> "MapleSU"
-        }
-        "$title · ${PayloadVersions.label(context, variant)}"
-    }
     item { SectionLabel(stringResource(R.string.section_scheme)) }
     item {
+        val defaultTitle = stringResource(R.string.settings_ksud_variant_default)
+        val nextTitle = stringResource(R.string.settings_ksud_variant_next)
+        val sukisuTitle = stringResource(R.string.settings_ksud_variant_sukisu)
+        val variantItems = allowedVariants.map { variant ->
+            val title = when (variant) {
+                KsudVariant.Default -> defaultTitle
+                KsudVariant.Next -> nextTitle
+                KsudVariant.SukiSU -> sukisuTitle
+                KsudVariant.MapleSU -> "MapleSU"
+            }
+            "$title · ${PayloadVersions.label(context, variant)}"
+        }
         top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth()) {
             if (state.schemeStatus.isNotEmpty()) {
                 Text(
