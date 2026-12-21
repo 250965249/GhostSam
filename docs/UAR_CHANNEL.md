@@ -275,6 +275,34 @@ APK 内 `assets/payloads/s9380/preload.so` 为 158312 字节且 SHA-256 与原�
 `1b12f1c99cd39ac754d5888b54077ea41710475d376024834e8673a3c577c38b`，两者均
 包含 `ROOT_MIRROR_WARN` 与 `BLIND_TOPOUT_EXHAUSTED` 修复标记。
 
+#### 2026-12-21 App-local 实测补充：Stage B fast 窗口提前耗尽
+
+将 `auto-20261221-1549` 安装到手机后，以 App 实际默认的 SukiSU-Nova 执行，
+Stage A 第 16 次命中、SELinux 写前检查通过，但 Stage B 最终安全失败，未重启：
+
+- 64 次 blind 尝试中 45 次通过 usable gate，仅第 23、24 次形成可执行 purge
+  的 root gate；两次均为 `STAGEB_SAFE_MISS enforce=-1`。
+- 第 25–64 次落入通用时序池后，40 次均未再形成 root gate，最终在
+  `spares_reserved=65536/65536` 输出 `BLIND_TOPOUT_EXHAUSTED`。
+- `enforce=-1` 是 App 域读取 `/sys/fs/selinux/enforce` 的 `EACCES`；真正写中
+  permissive 后才会读到 `0`，所以这两次确为 reclaim miss，不是成功误判。
+  失败后设备仍为 `Enforcing` 也交叉确认了这一点。
+
+本轮把 Stage B/C 的快速时序窗口改为 `fast_write_attempts × 3`（S9380 为
+`24 × 3 = 72`）。blind top-up 上限仍为 65536、每轮仍为 1024，因此最多执行
+64 次，但全部保持在已验证的快速候选池内，不再把后半预算耗在通用时序上。
+Stage B 固定池同时用历史命中最好的
+`32768 / delay=24 / lead=0 / qlag=1000 / storm=40` 替换从未成功的
+`1 / delay=50 / qlag=2000`：前者 51 次尝试得到 6 次 trigger、5 次写成功；
+后者 20 次尝试得到 2 次 trigger、0 次成功。
+
+使用新 native（`preload.so` SHA-256
+`6eb3bb69dac28f14a14c8285b8c5f7a705ea0d1d1c35de322aacbf6dd9eee8be`）和
+`ksud-sukisu` 在干净 boot 强制 `blind=1` 直测：Stage A 第 3 次命中，Stage B
+第 7 次写中，Stage C 第 3 次触发；root proof 通过，
+`kernelsu driver verified version=35100 uapi=6 flags=0x5`，host `exit 0`，
+总耗时 `8.52s`，未重启。
+
 #### 2026-12-21 发布级回归（`auto-20261221-1253`）
 
 提交 `e36af7274dfe8ed112409dc1f6f0b540569309a5` 触发的

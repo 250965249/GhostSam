@@ -165,6 +165,14 @@ class UarEnvHygieneTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("#define FAST_STAGE_A_PASSES    6U", source)
+        self.assertIn("#define FAST_WRITE_PASSES      3U", source)
+        self.assertIn(
+            "{ 32768, 24,     0, 1000, 0, 0, 0, 0, 40 }", stage_b
+        )
+        self.assertEqual(
+            stage_b.count("{     1, 50,     0, 2000, 0, 0, 0, 0, 80 }"),
+            1,
+        )
         self.assertIn(
             "fast_total = g_prof.fast_stage_a_attempts * "
             "FAST_STAGE_A_PASSES;",
@@ -172,6 +180,10 @@ class UarEnvHygieneTests(unittest.TestCase):
         )
         self.assertIn("fast_index < fast_total", source)
         self.assertIn("&slide, &map_stats[fast_map], &winning_cfg", source)
+        self.assertEqual(source.count("fast_trial < fast_write_total"), 2)
+        self.assertNotIn(
+            "fast_trial < g_prof.fast_write_attempts", source
+        )
         self.assertIn("#define STAGE_B_RC_NO_TOPOUT   (-2)", stage_b)
         self.assertIn("stage_b_blind_topup_allows", stage_b)
         self.assertIn("BLIND_TOPOUT_EXHAUSTED", stage_b)
