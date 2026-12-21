@@ -212,6 +212,21 @@ kmalloc-512 top-up socket。
 随机重试增多，最终耗时 `15.2s`，因此未合入。当前发布路径保留确定性 decoy
 安全层，暂不承诺 5 秒内完成端到端提权。
 
+当前发布版本为
+[`auto-20261221-1253`](https://github.com/250965249/GhostSam/releases/tag/auto-20261221-1253)，
+由提交 `e36af7274dfe8ed112409dc1f6f0b540569309a5` 触发的
+[Actions run 50802455562](https://github.com/250965249/GhostSam/actions/runs/50802455562)
+全绿构建并发布。`GhostSam_20261221-1253.apk`（43212131 字节）的 SHA-256 为
+`e9d3dc7a7806ca22e0afd5835e2f030effb170540dab242bf6130301056e2179`，
+APK 内 `lib/arm64-v8a/libgsuar.so` 的 SHA-256 为
+`7af6ece1856a370938da5003302d622d9e746f56d5ce22c389e1865632112197`。
+从该 APK 解出的 runner 已在 One UI 9 真机完成 blind no-KSU 整链复验
+（`free_est=-1 / blind=1 / topup_cap=1024`）：Stage A 第 25 次命中、
+Stage B 第 14 次写入、Stage C 第 3 次触发，`root_proof owner uid=0 gid=0`；
+调用方记录退出码 `0`、端到端耗时 `16272ms`。该回归只覆盖内嵌 runner 的
+no-KSU 整链，不代表本次重新执行了完整安装 App 或管理器配对；UAR 仍是
+概率型竞态，不构成固定耗时或零重启承诺。
+
 既无精确也无兼容 profile 的其他固件/机型 fail-closed 返回 unsupported
 （s22 5.10 暂未接入）。同 KMI 系统更新可先尝试兼容回退；若偏移已经改变，
 仍需重新生成并验证 profile。profile 生成、安全边界与当前验证记录见

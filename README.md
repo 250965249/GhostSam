@@ -235,6 +235,23 @@ but random Stage B/C retries pushed the run to `15.2s`; it was not merged.
 The shipped path keeps the deterministic decoy safety layer, and a
 sub-5-second end-to-end target is not currently claimed.
 
+Release
+[`auto-20261221-1253`](https://github.com/250965249/GhostSam/releases/tag/auto-20261221-1253)
+was built from commit `e36af7274dfe8ed112409dc1f6f0b540569309a5` by successful
+[Actions run 50802455562](https://github.com/250965249/GhostSam/actions/runs/50802455562)
+and published. Its embedded runner completed a blind no-KSU end-to-end check
+on One UI 9 (`free_est=-1 / blind=1 / topup_cap=1024`).
+`GhostSam_20261221-1253.apk` (43212131 bytes) has SHA-256
+`e9d3dc7a7806ca22e0afd5835e2f030effb170540dab242bf6130301056e2179`;
+its embedded `lib/arm64-v8a/libgsuar.so` has SHA-256
+`7af6ece1856a370938da5003302d622d9e746f56d5ce22c389e1865632112197`.
+Stage A hit on attempt 25, Stage B wrote on attempt 14, Stage C triggered on
+attempt 3, and the caller recorded `root_proof owner uid=0 gid=0`, exit `0`,
+and `16272ms` end to end. This regression covers only the extracted embedded
+runner's no-KSU path, not a fresh installed-App or manager-pairing run; UAR
+remains a probabilistic race and does not promise a fixed duration or zero
+reboots.
+
 Other firmware/models without an exact or compatible profile fail closed as
 unsupported (s22/5.10 is not wired yet). Same-KMI updates can try the
 compatibility fallback first; if offsets changed, a newly generated and

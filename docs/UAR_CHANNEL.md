@@ -3,8 +3,10 @@
 > 状态：**SM-S9380 One UI 8.5 / One UI 9 UMH 路径均已真机验证；App 本地无
 > ADB runner 已接入；SM-S948U1 仍为静态定标**。SM-S9380 已完成历史 7 个干净
 > boot 及 One UI 9 的 `root_proof` / 安全退出验证，当前不承诺 5 秒级稳定耗时；
-> One UI 9 独立 no-KSU 为 6.84 秒，App 本地整链验证值为 12.4 秒。UAR 已开放
-> KernelSU-Next 供用户侧真机测试，SukiSU-Nova 已完成 One UI 9 真机 late-load，
+> One UI 9 独立 no-KSU 初测为 6.84 秒，App 本地整链初测为 12.4 秒；当前发布
+> `auto-20261221-1253` 内嵌 runner 的 blind no-KSU 整链复验为 16.27 秒。
+> UAR 已开放 KernelSU-Next 供用户侧真机测试，SukiSU-Nova 已完成 One UI 9
+> 真机 late-load，
 > MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
 
 ## 1. 通道概述
@@ -137,8 +139,9 @@ keeper 进程组成的池，适配 S9380
 （9.1 秒与约 11.3 秒），合计 3 次且未出现意外重启，仍需继续做多 boot 复验。
 安全层证明的范围是：
 6144 条 decoy L/B 全部入树后的 hazardous purge 未重启，以及 root-gate 未命中
-时干净退出；`SAFE_MISS` 真正由 decoy 吸收后自动重试成功的分支尚未在真机上
-直接观测。`DECOY_PAIRS=2048` 只成功过一次，默认值保持 6144。
+时干净退出；`STAGEC_SAFE_MISS` 由 decoy 吸收后继续重试并到达 `root_proof`
+已在 `success347.log` 直接观测，`STAGEB_SAFE_MISS` 后最终 `write ok` 的成功
+路径尚未直接观测。`DECOY_PAIRS=2048` 只成功过一次，默认值保持 6144。
 
 2026-12-21 的 App-local 回归（SM-S9380 `S9380ZCSDCZH1`）进一步修复了
 `maps[]` 顺序回归：`u` CPU 映射移至末尾，使 profile 的
@@ -203,8 +206,10 @@ Dropbox 同时记录 `SYSTEM_LAST_KMSG_122_20261221_194118_KP` 与
 - `topup=4096`：一次运行在 Stage B 第 17 次、`spares_reserved=65536/65536`
   时重启；此前 App 日志也在 `53248/65536` 后中断。
 - `topup=1024`：在清理后台进程、其余条件相同的多轮干净 boot 中取得
-  `13.35s`、`21.60s`、`27.27s` 的 forced-blind `root_proof`，另有
-  `14.31s` 标准 KernelSU 与 `18.53s` SukiSU-Nova 整链成功样本。
+  `13.35s`、`21.60s`、`27.27s` 的 forced-blind `root_proof`；`14.31s`
+  标准 KernelSU 整链样本同样走 `blind=1 / topup_cap=1024` 路径。
+- 可读取 `/proc/slabinfo` 的 `blind=0 / topup_cap=2048` 路径取得一个
+  `18.53s` SukiSU-Nova 整链成功样本，不应归类到 `topup=1024` 的盲路径 A/B。
 - SukiSU-Nova 使用随发布包构建的 `ksud-sukisu`（35282）完成 late-load：
   `driver version=35198`、`uapi=7`、`flags=0x5`；标准 KernelSU 为
   `32843 / uapi=7 / flags=0x5`。
@@ -214,6 +219,31 @@ Stage A 仍会出现 `LEAK_FAIL`，极端情况下 Stage B/C 触发后仍可能�
 后台后 `MemAvailable` 从约 0.4 GB 恢复至约 5 GB，命中稳定性明显改善。App
 无法代替用户执行 `am kill-all`，上述数据用于代码 A/B，不应解释为无条件
 稳定性承诺。
+
+#### 2026-12-21 发布级回归（`auto-20261221-1253`）
+
+提交 `e36af7274dfe8ed112409dc1f6f0b540569309a5` 触发的
+[Actions run 50802455562](https://github.com/250965249/GhostSam/actions/runs/50802455562)
+全部 job 成功，并发布
+[auto-20261221-1253](https://github.com/250965249/GhostSam/releases/tag/auto-20261221-1253)
+（`2026-12-21T12:53:26Z`）。发布资产
+`GhostSam_20261221-1253.apk` 为 43212131 字节，SHA-256 为
+`e9d3dc7a7806ca22e0afd5835e2f030effb170540dab242bf6130301056e2179`；
+APK 内 `lib/arm64-v8a/libgsuar.so` 的 SHA-256 为
+`7af6ece1856a370938da5003302d622d9e746f56d5ce22c389e1865632112197`。
+
+从该发布 APK 解出的 runner 在 SM-S9380 / `S9380ZCUFDZL4` 真机完成最终
+blind no-KSU 整链复验（日志为 `free_est=-1 / blind=1 / topup_cap=1024`）：
+
+- `profile=builtin`、`match=exact`、`verified=1`，内核 release 为
+  `6.6.127-android15-8-pf6bcb69-abogkiS9380ZCUFDZL4-4k`；
+- Stage A 第 25 次命中，Stage B 第 14 次 `write ok`，Stage C 第 3 次触发；
+- `root_proof owner uid=0 gid=0`，返回码 `0`，调用方端到端计时
+  `16272ms`。
+
+该发布 runner 的最终样本只验证纯 UAR 与 no-KSU root daemon 收尾；KernelSU
+与 SukiSU-Nova 的 late-load 验证分别由上方的 `32843 / UAPI 7` 与
+`35198 / UAPI 7` 同源码整链样本覆盖。KernelSU-Next 仍保持用户自测口径。
 
 #### 2026-12-21 快速路径原型对照（未合入）
 
@@ -272,15 +302,20 @@ Stage B/C 重试并仍需满足同一安全边界。
 - **验证范围**：SM-S9380 `S9380ZCSDCZH1` 与 `S9380ZCUFDZL4` 的
   `root_proof`、安全退出、KDP 绕过和 KernelSU late-load 已真机验证；
   SM-S948U1 `S948USQU6ZZKU`（6.12）仍只有真实内核镜像的静态定标。One UI 9
-  已完成 2 个成功干净 boot（6.84 / 12.4 秒）和 1 个 decoy 安全退出 boot，
-  仍应继续做多 boot 复验。
+  初测完成 2 个成功干净 boot（6.84 / 12.4 秒）和 1 个 decoy 安全退出 boot；
+  本轮另取得 forced-blind `13.35s` / `21.60s` / `27.27s` 与同路径 KernelSU
+  `14.31s` 样本；slabinfo-aware 路径取得 SukiSU-Nova `18.53s` 样本，发布
+  runner 的 blind no-KSU 复验为 `16.27s`，仍应继续做更多 boot 复验。
 - **不是 5 秒级承诺**：无 decoy 的 3.25 秒结果伴随随机 miss 后 panic；当前
   One UI 9 standalone `root_proof` 为 6.84 秒，App 本地整链验证值为 12.4 秒；
-  One UI 8.5 历史 App 本地验证值为 9.1 秒，快速路径原型为 15.2 秒。优化必须
-  保留 decoy 安全层，不能以稳定性换速度。
+  本轮 forced-blind 样本为 13.35–27.27 秒，发布 runner 复验为 16.27 秒；
+  One UI 8.5 历史 App 本地验证值为 9.1 秒，快速路径原型为 15.2 秒。优化
+  必须保留 decoy 安全层，不能以稳定性换速度。
 - **OOB / UAF 与 decoy 边界**：`CONFIG_PANIC_ON_OOPS=y`。decoy 已覆盖已知的
-  hazardous purge miss 路径，并完成 7 boot / 0 意外重启验证，但
-  `SAFE_MISS` 自动重试成功仍未直接观测，不能视为对任意内核异常的安全保证。
+  hazardous purge miss 路径，历史安全层回归完成 7 boot / 0 意外重启验证，
+  但 `topup=4096` 的 One UI 9 A/B 已在 Stage B 观测到重启，且
+  `STAGEB_SAFE_MISS` 后最终 `write ok` 的成功路径仍未直接观测，不能视为对
+  任意内核异常或零重启的安全保证。
 - **KDP / 凭据**：当前 `umh-61821` 不写已提交 cred，绕开了 `cred_jar_ro`
   写保护；旧的原地 cred 写入链不得用于三星 KDP 内核，只能作为其他 profile
   的 legacy 路径。
