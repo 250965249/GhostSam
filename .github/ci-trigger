@@ -1,1 +1,1 @@
-manual build 2026-12-21T16:04Z: keep UAR blind writes on proven timing pool.
+manual build 2026-12-21T16:23Z: restore shared nonce root proof for App-local UAR so ksud late-load can run.
