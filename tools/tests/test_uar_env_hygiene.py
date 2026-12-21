@@ -218,6 +218,9 @@ class UarEnvHygieneTests(unittest.TestCase):
         view_model = (
             REPO / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/ExploitViewModel.kt"
         ).read_text(encoding="utf-8")
+        boot_probe = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/BootStateProbe.kt"
+        ).read_text(encoding="utf-8")
 
         self.assertIn("LocalUarBackend(context)", runtime)
         self.assertIn('RUNNER_NAME = "libgsuar.so"', backend)
@@ -243,6 +246,7 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("captureDelta", stdout_drain)
         self.assertIn("takeDelta()", view_model)
         self.assertIn("useLocalUar = scheme == PayloadScheme.Uar && profileId == null", view_model)
+        self.assertIn("SystemClock.elapsedRealtime() / 1_000L", boot_probe)
 
 
 if __name__ == "__main__":
