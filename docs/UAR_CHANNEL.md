@@ -2,8 +2,9 @@
 
 > 状态：**SM-S9380 UMH 路径已真机验证；App 本地无 ADB runner 已接入；SM-S948U1
 > 仍为静态定标**。SM-S9380
-> 已完成 7 个干净 boot 的 `root_proof` / 安全退出验证，当前不承诺 3 秒级
-> 稳定耗时。UAR 已开放 KernelSU-Next / SukiSU-Nova 供用户侧真机测试，
+> 已完成 7 个干净 boot 的 `root_proof` / 安全退出验证，当前不承诺 5 秒级
+> 稳定耗时；App 本地整链当前已验证值为 9.1 秒，5 秒内目标仍在研究。UAR 已开放
+> KernelSU-Next / SukiSU-Nova 供用户侧真机测试，
 > MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
 
 ## 1. 通道概述
@@ -108,12 +109,13 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 deadline、port slot 与 hazardous 状态保护。三个字段省略时默认均为 `0`，即关闭
 快速路径。Stage B/C 还可通过 `--fast-stage-b-spec`、
 `--fast-stage-c-spec`、`--fast-write-attempts` 优先尝试已验证的写时序；S9380
-当前使用 `0 / 0 / 8`，Stage C 只允许 `lead=0` 候选。
+当前使用 `0 / 0 / 24`，Stage C 只允许 `lead=0` 候选。
 
 Stage B/C 已移植上游确定性 decoy 安全层：purge 前用合法单节点 OOO skb 填满剩余
 fclone 槽，miss 时由 decoy 承受 purge，再按 enforce 副作用 / daemon socket 判定
-`SAFE_MISS`，把危险描述符转交 keeper 并重试。危险 fd 的多份描述符分摊到 3 个
-keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
+`SAFE_MISS`，把危险描述符转交 keeper 并重试。危险 fd 的描述符分摊到由 6 个
+keeper 进程组成的池，适配 S9380
+`RLIMIT_NOFILE=32768`。
 
 ### 验证记录
 
@@ -123,8 +125,10 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
 此前无 decoy 版本曾以 3.25 秒成功一次，但后续随机 miss 会 panic/重启，因此
 不能把 3 秒级结果作为稳定承诺。
 
-这 7 个 boot 覆盖 serial 与并行 decoy 演进版本；最终 8 线程版本目前只完成了
-1 个干净 boot（7.39 秒成功），仍需继续做多 boot 复验。安全层证明的范围是：
+这 7 个 boot 覆盖 serial 与并行 decoy 演进版本；最终 8 线程版本最初完成
+1 个干净 boot（7.39 秒成功），后续 App/native 干净 boot 回归又累计 2 次成功
+（9.1 秒与约 11.3 秒），合计 3 次且未出现意外重启，仍需继续做多 boot 复验。
+安全层证明的范围是：
 6144 条 decoy L/B 全部入树后的 hazardous purge 未重启，以及 root-gate 未命中
 时干净退出；`SAFE_MISS` 真正由 decoy 吸收后自动重试成功的分支尚未在真机上
 直接观测。`DECOY_PAIRS=2048` 只成功过一次，默认值保持 6144。
@@ -144,6 +148,16 @@ Stage A/B/C runner；旧 APK 内仍是旧 helper 资产，因此仅将测试 run
 helper 路径重定向到已推送的新版 `su_daemon`。验证完成后已将重新编译的
 `app/app/src/main/assets/payloads/s9380/{preload.so,su_daemon}` 写回仓库，
 正式 APK 构建会直接携带这两个固定版本。
+
+#### 2026-12-21 快速路径原型对照（未合入）
+
+同日另测了一版 App UID 快速路径原型：blind predrain 并行化、decoy 与
+prime 重叠准备、root proof / ksud 并发收尾，并优先尝试 App 上下文中的写时序。
+原型仍能完成纯 UAR `CVE-2026-143204` 提权并加载 KernelSU
+`32843 / UAPI 7`，但本次 Stage A 13 次、Stage B 9 次、Stage C 7 次才完成，
+App 总耗时 `15.2s`，慢于已验证的 `9.1s` 基线。该原型未合入发布分支；当前
+发布路径继续保留已验证的串行 decoy 安全层。后续提速必须先证明不会增加
+Stage B/C 重试并仍需满足同一安全边界。
 
 ## 3. 运行方式
 
@@ -189,9 +203,11 @@ helper 路径重定向到已推送的新版 `su_daemon`。验证完成后已将�
 
 - **验证范围**：SM-S9380 `S9380ZCSDCZH1` 的 `root_proof`、安全退出和 KDP
   绕过已真机验证；SM-S948U1 `S948USQU6ZZKU`（6.12）仍只有真实内核镜像的静态
-  定标。最终 8 线程 decoy 只完成 1 个干净 boot，仍需多 boot 复验。
-- **不是 3 秒级承诺**：无 decoy 的 3.25 秒结果伴随随机 miss 后 panic；当前
-  已验证最快值是 7.39 秒。优化必须保留 decoy 安全层，不能以稳定性换速度。
+  定标。最终 8 线程 decoy 已完成 3 个成功干净 boot（7.39 / 9.1 / 约 11.3 秒），
+  仍需多 boot 复验。
+- **不是 5 秒级承诺**：无 decoy 的 3.25 秒结果伴随随机 miss 后 panic；当前
+  standalone 最快 `root_proof` 为 7.39 秒，App 本地整链验证值为 9.1 秒，
+  快速路径原型为 15.2 秒。优化必须保留 decoy 安全层，不能以稳定性换速度。
 - **OOB / UAF 与 decoy 边界**：`CONFIG_PANIC_ON_OOPS=y`。decoy 已覆盖已知的
   hazardous purge miss 路径，并完成 7 boot / 0 意外重启验证，但
   `SAFE_MISS` 自动重试成功仍未直接观测，不能视为对任意内核异常的安全保证。

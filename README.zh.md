@@ -192,6 +192,9 @@ App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进
 `r0`（0/1/2/3），`u` 映射放在表尾，`fast_stage_a_map=0` 不会漂移；无法读取
 `/proc/slabinfo` 时 Stage B 使用保守的固定空闲量估算。2026-12-21 的 App UID
 干净 boot 回归已以 `9.1s`、`exit 0` 完成，独立原生直测为 `11.3s`。
+同日测试的 App UID 快速路径原型虽然重叠了更多准备流程，但 Stage B/C
+随机重试增多，最终耗时 `15.2s`，因此未合入。当前发布路径保留确定性 decoy
+安全层，暂不承诺 5 秒内完成端到端提权。
 
 既无精确也无兼容 profile 的其他固件/机型 fail-closed 返回 unsupported
 （s22 5.10 暂未接入）。同 KMI 系统更新可先尝试兼容回退；若偏移已经改变，

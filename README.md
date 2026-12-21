@@ -213,6 +213,10 @@ the `u` mapping stays at the end of the table so `fast_stage_a_map=0` remains
 `r0`; when `/proc/slabinfo` is unreadable, Stage B uses a conservative fixed
 free-slab estimate. A clean-boot App-UID regression completed with `exit 0` in
 `9.1s` on 2026-12-21 (standalone native run: `11.3s`).
+A 2026-12-21 App-UID fast-path prototype overlapped more preparation work,
+but random Stage B/C retries pushed the run to `15.2s`; it was not merged.
+The shipped path keeps the deterministic decoy safety layer, and a
+sub-5-second end-to-end target is not currently claimed.
 
 Other firmware/models without an exact or compatible profile fail closed as
 unsupported (s22/5.10 is not wired yet). Same-KMI updates can try the
