@@ -1,1 +1,1 @@
-manual rerun 2026-12-20T11:20Z: the diagnostic replay of run 192's inputs passes both verify_manager_apks and verify_manager_pairing, so retry the release.
+manual rerun 2026-12-21T00:20Z: UAR channel (CVE-2026-143204) + S25 Ultra S9380ZCSDCZH1 adaptation; rebuild APK.
