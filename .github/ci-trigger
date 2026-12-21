@@ -1,1 +1,1 @@
-manual rerun 2026-12-21T08:05Z: fix local UAR uptime gate using SystemClock.elapsedRealtime.
+manual rerun 2026-12-21T08:06Z: UAR skips uptime gate and hides boot-stabilize settings.
