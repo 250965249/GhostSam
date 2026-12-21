@@ -279,14 +279,46 @@ Stage B/C 重试并仍需满足同一安全边界。
    - 成功进入 root 后：由 `GHOSTSAM_UAR_HELPER` 指向的 helper 启动
      `--daemon`（默认仍为 `/data/local/tmp/cve-2026-43499-root`），no-ksu 时
      跳过 ksud；App 本地模式先通过 root daemon 把私有目录中的
-     `GHOSTSAM_KSUD_SOURCE` 复制到 `/data/local/tmp/ksud`，再执行
-     `ksu_stage_load()` + `umh_request_ksu()`。Shell/ADB 模式保持原路径。
+      `GHOSTSAM_KSUD_SOURCE` 复制到 `/data/local/tmp/ksud`，再由 root daemon
+      在 late-load worker 内生成 `.ksud-stage`；runner 只调用
+      `umh_request_ksu()`，不再以 App UID 预复制/预 staging。Shell/ADB 模式
+      保持原路径；late-load 成功后公共暂存副本的清理见下文。
    - App 本地模式通过 `GHOSTSAM_BOOT_STATE_PATH` 把 boot claim 状态放进私有
      文件；S9380 App cpuset 允许 `r0`（0/1/2/3），`u` 映射放在表尾，因此
      profile 的 `fast_stage_a_map=0` 仍指向 `r0`。若当前 cpuset 使 `r0`
      无效，再按探测结果选择其他合法映射。读不到 `/proc/slabinfo` 时 Stage B
      使用 20000 个常驻 blind predrain 对象与每轮 1024 个 spare top-up；可读时按
      slabinfo 空闲量 predrain，并最多预留 2048 个 kmalloc-512 top-up 对象。
+
+### App-local 临时文件清理
+
+- `root_proof` 使用一次性 nonce 后缀；App-local 路径位于
+  `GHOSTSAM_ROOT_PROOF_PATH` 指向的 App 私有目录，其余后端回退到
+  `/data/local/tmp/root_proof.<nonce>`。runner 先以 `O_NOFOLLOW | O_NONBLOCK`
+  打开并校验普通文件类型、root 属主与本次 nonce，再立即 unlink；公共目录无法
+  直接删除时由同一 root daemon 兜底清除，同时清掉旧版固定名
+  `/data/local/tmp/root_proof` 及其残留变体。
+- App-local 模式不再生成 `/data/local/tmp/ghostsam-boot.log` 镜像。权威状态仍是
+  `GHOSTSAM_BOOT_STATE_PATH` 指向的 App 私有文件；拿到 root 后若 `/data/adb`
+  已存在，则复制为 `/data/adb/ghostsam-boot.log` 辅助 claim；root 命令在输出
+  成功标记前以 `cmp -s` 校验副本与当前私有状态完整一致。`BootStateProbe`
+  同时检查当前后端、旧路径与 App 私有 UAR claim，任一候选命中当前 `boot_id`
+  都阻止同一 boot 再运行；因此该 claim 不会被当作普通垃圾删除，只能由下一
+  boot 的 `boot_id` 不匹配自然失效并被覆盖。
+- 默认 KernelSU 需要的 `/data/local/tmp/ksud` 与 `.ksud-stage` 只在 late-load
+  窗口内存在。`'K'` 请求在驱动控制面校验成功后、状态帧已经写回客户端时，由
+  root daemon best-effort 删除两份公共副本、unlink `temp_su.sock`，并只向捕获的
+  listener PID 发送 `SIGTERM`；失败路径保留文件以支持重试，no-ksu 路径不创建
+  ksud 且保留临时 root socket。
+- App-local 的 `temp_su.sock` 与 `cve-2026-43499-root` 位于同一 App 私有
+  `uar-local` 目录，Kotlin `LocalSuDaemon` 与 native runner 都优先连接该路径；
+  Shell/ADB 后端仍使用 `/data/local/tmp/temp_su.sock`。daemon 不再修改已有
+  `/data/local/tmp` 或 `/data/adb` 的权限或 SELinux label；仅当 KSU 安装阶段
+  发现 `/data/adb` 缺失时才以 `0711` 创建一次，root 侧的临时文件都随窗口结束
+  删除。
+
+> 上述清理属于 `auto-20261221-1253` 之后的源码改动；旧发布 APK 仍会留下旧版
+> 文件，重新构建并安装包含本改动的 APK 后才会生效。
 
 ### 返回码
 

@@ -63,6 +63,7 @@ object SuDaemonChannel {
             invalidateCache()
             null
         } else {
+            if (result.second == 0) invalidateCache()
             LateLoadResult(result.first.trim(), result.second)
         }
     }

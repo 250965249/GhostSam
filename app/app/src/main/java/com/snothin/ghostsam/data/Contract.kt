@@ -25,6 +25,8 @@ object Contract {
 
     const val ROOT_HELPER = "/data/local/tmp/cve-2026-43499-root"
 
+    const val ROOT_PROOF = "/data/local/tmp/root_proof"
+
     const val KSUD = "/data/local/tmp/ksud"
 
     const val KSUD_STAGE = "/data/local/tmp/.ksud-stage"
@@ -49,6 +51,12 @@ object Contract {
     /** Kernel/userspace family consumed by the native late-load handoff. */
     const val ENV_KSU_VARIANT = "GHOSTSAM_KSU_VARIANT"
 
+    /** App-private root proof path for Local UAR; defaults to ROOT_PROOF for Shell backends. */
+    const val ENV_ROOT_PROOF = "GHOSTSAM_ROOT_PROOF_PATH"
+
+    /** App-private su_daemon socket path for Local UAR; Shell backends use SOCKET. */
+    const val ENV_SU_SOCKET = "GHOSTSAM_SU_SOCK_PATH"
+
     /** Chain selector read by the native payload; only set for the UAR scheme. */
     const val ENV_CHAIN = "GHOSTSAM_CHAIN"
 
@@ -62,6 +70,7 @@ object Contract {
         KSUD,
         KSUD_STAGE,
         ROOT_HELPER,
+        ROOT_PROOF,
         LINES_CONF,
         LEGACY_LINES_CONF,
         CONF,

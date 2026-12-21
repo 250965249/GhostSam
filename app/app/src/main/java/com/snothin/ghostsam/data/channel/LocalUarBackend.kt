@@ -15,7 +15,11 @@ internal class LocalUarBackend(private val context: Context) : ExploitBackend {
 
     override val label: String = "Local UAR"
 
-    private val root = File(context.filesDir, "uar-local").apply { mkdirs() }
+    private val root = rootDir(context).apply { mkdirs() }
+
+    init {
+        LocalSuDaemon.configure(socketPath(context))
+    }
 
     private fun localFile(remotePath: String): File =
         if (remotePath.startsWith("/data/local/tmp/")) {
@@ -45,6 +49,14 @@ internal class LocalUarBackend(private val context: Context) : ExploitBackend {
     override suspend fun delete(paths: List<String>) {
         withContext(Dispatchers.IO) {
             paths.forEach {
+                if (it == Contract.ROOT_PROOF) {
+                    root.listFiles()
+                        ?.filter { file ->
+                            file.name == "root_proof" || file.name.startsWith("root_proof.")
+                        }
+                        ?.forEach { it.delete() }
+                    return@forEach
+                }
                 val file = localFile(it)
                 if (file.path.startsWith(root.path + File.separator)) file.delete()
             }
@@ -73,6 +85,8 @@ internal class LocalUarBackend(private val context: Context) : ExploitBackend {
             processEnv["GHOSTSAM_UAR_HELPER"] = localFile(Contract.ROOT_HELPER).absolutePath
             processEnv["GHOSTSAM_KSUD_SOURCE"] = localFile(Contract.KSUD).absolutePath
             processEnv["GHOSTSAM_BOOT_STATE_PATH"] = localFile(Contract.BOOT_LOG).absolutePath
+            processEnv[Contract.ENV_ROOT_PROOF] = localFile(Contract.ROOT_PROOF).absolutePath
+            processEnv[Contract.ENV_SU_SOCKET] = socketPath(context)
             builder.start()
         }
 
@@ -81,6 +95,17 @@ internal class LocalUarBackend(private val context: Context) : ExploitBackend {
 
     companion object {
         private const val RUNNER_NAME = "libgsuar.so"
+
+        private fun rootDir(context: Context): File = File(context.filesDir, "uar-local")
+
+        internal fun socketPath(context: Context): String =
+            File(rootDir(context), Contract.SOCKET.substringAfterLast('/')).absolutePath
+
+        internal fun readBootState(context: Context): String? = runCatching {
+            File(rootDir(context), Contract.BOOT_LOG.substringAfterLast('/'))
+                .takeIf { it.isFile }
+                ?.readText(Charsets.UTF_8)
+        }.getOrNull()
 
         fun isReady(context: Context): Boolean =
             File(context.applicationInfo.nativeLibraryDir, RUNNER_NAME).let { it.isFile && it.canExecute() }

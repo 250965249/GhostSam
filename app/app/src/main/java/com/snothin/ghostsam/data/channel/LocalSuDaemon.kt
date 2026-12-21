@@ -2,10 +2,12 @@ package com.snothin.ghostsam.data.channel
 
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.Process
 import android.os.SystemClock
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import com.snothin.ghostsam.BuildConfig
 import com.snothin.ghostsam.data.Contract
 
 /** Local AF_UNIX client: in a permissive session the app connects temp_su.sock directly (no adb/Shizuku
@@ -14,17 +16,41 @@ object LocalSuDaemon {
 
     const val SOCK_PATH = Contract.SOCKET
 
+    @Volatile
+    private var configuredPath: String? = null
+
     private const val OP_CMD = 'C'.code
     private const val OP_LATE_LOAD = 'K'.code
     private const val OP_SHELL = 'I'.code
 
     private const val KSU_PROTO_VERSION = 1
 
-    private fun open(): LocalSocket? = runCatching {
-        LocalSocket().also {
-            it.connect(LocalSocketAddress(SOCK_PATH, LocalSocketAddress.Namespace.FILESYSTEM))
+    fun configure(path: String) {
+        configuredPath = path
+    }
+
+    private fun derivedLocalUarPath(): String {
+        val userId = Process.myUid() / 100_000
+        return "/data/user/$userId/${BuildConfig.APPLICATION_ID}/files/uar-local/" +
+            Contract.SOCKET.substringAfterLast('/')
+    }
+
+    private fun open(): LocalSocket? {
+        val paths = listOfNotNull(
+            configuredPath,
+            derivedLocalUarPath(),
+            SOCK_PATH,
+        ).distinct()
+        for (path in paths) {
+            val socket = runCatching {
+                LocalSocket().also {
+                    it.connect(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM))
+                }
+            }.getOrNull()
+            if (socket != null) return socket
         }
-    }.getOrNull()
+        return null
+    }
 
     fun isAvailable(): Boolean =
         execCommand("id")?.contains("uid=0") == true

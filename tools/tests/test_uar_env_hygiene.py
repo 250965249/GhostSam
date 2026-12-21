@@ -36,6 +36,9 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn(b"LD_PRELOAD", payload)
         self.assertIn(b"GHOSTSAM_KSU_VARIANT", payload)
         self.assertIn(b"GHOSTSAM_KSU_PACKAGE", payload)
+        self.assertIn(b"GHOSTSAM_ROOT_PROOF_PATH", payload)
+        self.assertIn(b"ROOT_CLEANUP_WARN", payload)
+        self.assertIn(b"/data/adb/ghostsam-boot.log", payload)
 
     def test_packaged_s9380_daemon_contains_variant_handoff(self):
         daemon = (
@@ -45,6 +48,7 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn(b"GHOSTSAM_KSU_VARIANT", daemon)
         self.assertIn(b"GHOSTSAM_KSU_PACKAGE", daemon)
         self.assertIn(b"late-load: driver not ready after 15s", daemon)
+        self.assertIn(b"late-load: unlink", daemon)
 
     def test_uar_exposes_next_and_sukisu_but_not_maplesu(self):
         settings = (
@@ -150,6 +154,154 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("ksu_env_package(variant, &pkg)", source)
         self.assertIn("FAKE_ENV_VARIANT", source)
         self.assertIn("FAKE_ENV_PACKAGE", source)
+
+    def test_local_uar_cleans_proof_and_uses_root_boot_claim_copy(self):
+        source = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+        backend = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/channel/LocalUarBackend.kt"
+        ).read_text(encoding="utf-8")
+        contract = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/Contract.kt"
+        ).read_text(encoding="utf-8")
+        bootclaim = (
+            REPO / "exploit/src/series/s9380/bootclaim.c"
+        ).read_text(encoding="utf-8")
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("UAR_ROOT_PROOF_ENV", source)
+        self.assertIn("GHOSTSAM_ROOT_PROOF_PATH", source)
+        self.assertIn("uar_make_proof_path", source)
+        self.assertIn("nonce=%016", source)
+        self.assertIn("O_NOFOLLOW", source)
+        self.assertIn("O_NONBLOCK", source)
+        self.assertIn("GHOSTSAM_BOOT_CLAIM_OK", source)
+        self.assertIn("GHOSTSAM_KSUD_COPY_OK", source)
+        self.assertIn("cmp -s '%s' '%s'", source)
+        self.assertNotIn("mkdir -m 0711 /data/adb", source)
+        self.assertLess(
+            source.index("if (!S_ISREG(st->st_mode)"),
+            source.index("n = read(fd, buf"),
+        )
+        self.assertNotIn("chmod 0711 /data/adb", source)
+        self.assertIn("ROOT_FAIL root_proof validation failed", source)
+        self.assertIn("rm -f -- /data/local/tmp/root_proof", source)
+        self.assertIn("ROOT_CLEANUP_WARN root_proof remains", source)
+        self.assertIn("BOOT_STATE_ROOT_PATH", source)
+        self.assertIn("chcon u:object_r:system_data_root_file:s0", source)
+        self.assertNotIn(
+            "cat '%s' > /data/local/tmp/ghostsam-boot.log",
+            source,
+        )
+        self.assertIn("const val ROOT_PROOF", contract)
+        self.assertIn('const val ENV_ROOT_PROOF = "GHOSTSAM_ROOT_PROOF_PATH"', contract)
+        self.assertIn("Contract.ENV_ROOT_PROOF", backend)
+        self.assertIn("Contract.ROOT_PROOF", backend)
+        self.assertIn("root_proof.", backend)
+        self.assertIn("const char *paths[3]", bootclaim)
+        self.assertIn("BOOT_STATE_ROOT_PATH", bootclaim)
+        self.assertNotIn("write_root_proof", stage_b)
+        self.assertNotIn("/data/local/tmp/root_proof", stage_b)
+
+    def test_boot_probe_checks_private_and_backend_candidates(self):
+        probe = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/BootStateProbe.kt"
+        ).read_text(encoding="utf-8")
+        preflight = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/PreflightResolver.kt"
+        ).read_text(encoding="utf-8")
+        model = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/ExploitViewModel.kt"
+        ).read_text(encoding="utf-8")
+        backend = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/channel/LocalUarBackend.kt"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("private val localUarState", probe)
+        self.assertIn("private suspend fun candidates()", probe)
+        self.assertIn("suspend fun claimed()", probe)
+        self.assertIn("states.firstOrNull { it.bootId == token && modeMatches(it) }", probe)
+        self.assertIn("return boot.claimed()", preflight)
+        self.assertIn("LocalUarBackend.readBootState(context)", model)
+        self.assertIn("internal fun readBootState(context: Context)", backend)
+
+    def test_successful_late_load_cleans_public_stage_and_stops_daemon(self):
+        daemon = (
+            REPO / "exploit/src/common/su_daemon.h"
+        ).read_text(encoding="utf-8")
+        channel = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/channel/SuDaemonChannel.kt"
+        ).read_text(encoding="utf-8")
+        success = daemon.split(
+            "int status = run_kernelsu_late_load(conn);", 1
+        )[1].split("} else {", 1)[0]
+
+        self.assertIn("unlink(sock_path)", success)
+        self.assertIn("unlink(KSUD_PATH)", success)
+        self.assertIn("unlink(STAGE_PATH)", success)
+        self.assertIn("pid_t daemon_pid = getpid()", daemon)
+        self.assertIn("serve_one(conn, daemon_pid)", daemon)
+        self.assertIn("kill(daemon_pid, SIGTERM)", success)
+        self.assertNotIn("kill(-", success)
+        self.assertIn("if (result.second == 0) invalidateCache()", channel)
+
+    def test_local_uar_uses_private_socket_without_chmoding_local_tmp(self):
+        daemon_source = (
+            REPO / "exploit/src/common/su_daemon.c"
+        ).read_text(encoding="utf-8")
+        daemon = (
+            REPO / "exploit/src/common/su_daemon.h"
+        ).read_text(encoding="utf-8")
+        paths = (
+            REPO / "exploit/src/common/runtime_paths.h"
+        ).read_text(encoding="utf-8")
+        client = (
+            REPO / "exploit/src/common/ksu_client.c"
+        ).read_text(encoding="utf-8")
+        umh = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+        backend = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/channel/LocalUarBackend.kt"
+        ).read_text(encoding="utf-8")
+        local_su = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/channel/LocalSuDaemon.kt"
+        ).read_text(encoding="utf-8")
+        contract = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/Contract.kt"
+        ).read_text(encoding="utf-8")
+
+        self.assertNotIn('chmod("/data/local/tmp", 0777)', daemon)
+        self.assertNotIn("daemon: chmod /data/local/tmp", daemon)
+        self.assertIn(
+            "stat(ADB_DIR, &adb_st) != 0 && mkdir(ADB_DIR, 0711) == 0",
+            daemon,
+        )
+        self.assertIn("set_adb_selinux_ctx();", daemon)
+        self.assertNotIn("(void)mkdir(ADB_DIR, 0711);\n  set_adb_selinux_ctx();", daemon)
+        self.assertIn("ghostsam_sock_path_from", paths)
+        self.assertIn('"/temp_su.sock"', paths)
+        self.assertIn('setenv("GHOSTSAM_UAR_HELPER", argv[0], 0)', daemon_source)
+        self.assertIn("daemon_socket_path()", daemon)
+        self.assertIn("ghostsam_sock_path_from", client)
+        self.assertIn("uar_su_sock_path()", umh)
+        self.assertNotIn("ksu_stage_load()", umh)
+        self.assertIn('const val ENV_SU_SOCKET = "GHOSTSAM_SU_SOCK_PATH"', contract)
+        self.assertIn("Contract.ENV_SU_SOCKET", backend)
+        self.assertIn("LocalSuDaemon.configure(socketPath(context))", backend)
+        self.assertIn("derivedLocalUarPath()", local_su)
+        self.assertIn("LocalSocketAddress(path", local_su)
 
     def test_uar_profile_has_exact_then_compatible_fallback(self):
         source = (
