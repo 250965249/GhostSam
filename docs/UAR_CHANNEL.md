@@ -263,6 +263,18 @@ fallback。
 这些成功样本证明本轮误判阻断已解除；UAR 仍是概率型竞态，reclaim miss 后的
 危险 purge 仍存在重启风险，不能用单个 fast 样本承诺零重启。
 
+修复提交 `2a60c0d196c706a906ca86a7e7471f3ab670c749` 与构建触发
+`3224d5a858b4a7bc036bf495b4af951e677acd55` 对应的
+[Actions run 50836856333](https://github.com/250965249/GhostSam/actions/runs/50836856333)
+全部 job 成功，并发布
+[auto-20261221-1549](https://github.com/250965249/GhostSam/releases/tag/auto-20261221-1549)。
+发布资产 `GhostSam_20261221-1549.apk` 为 43228359 字节，SHA-256 为
+`bd52fa92ad8cd11f0c9bb30379dce7017ef736f9cb7ea329d2041120c9e63a9e`；
+APK 内 `assets/payloads/s9380/preload.so` 为 158312 字节且 SHA-256 与原生真机
+样本一致，`lib/arm64-v8a/libgsuar.so` SHA-256 为
+`1b12f1c99cd39ac754d5888b54077ea41710475d376024834e8673a3c577c38b`，两者均
+包含 `ROOT_MIRROR_WARN` 与 `BLIND_TOPOUT_EXHAUSTED` 修复标记。
+
 #### 2026-12-21 发布级回归（`auto-20261221-1253`）
 
 提交 `e36af7274dfe8ed112409dc1f6f0b540569309a5` 触发的
