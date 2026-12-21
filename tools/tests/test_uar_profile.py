@@ -496,6 +496,9 @@ class ConverterTests(unittest.TestCase):
                   if line.strip().startswith("/* ")
                   and "*/" in line
                   and not line.strip().startswith("/* exploit/")]
+        # The table may contain several profiles; check the first initializer's
+        # field order (each initializer has exactly one comment per struct field).
+        fields = fields[:len(conv.PROFILE_STRUCT_FIELDS)]
         self.assertEqual(fields, [f for f, _ in conv.PROFILE_STRUCT_FIELDS])
         self.assertEqual(len(fields), 75)
 
@@ -511,6 +514,11 @@ class ConverterTests(unittest.TestCase):
             dst_json = root / rel_json
             dst_json.parent.mkdir(parents=True)
             shutil.copyfile(PROFILE_JSON, dst_json)
+            # Copy every checked-in profile so the baseline tree matches the
+            # checked-in generated table (which covers all series).
+            src_profiles = REPO / "exploit" / "profiles" / "uar"
+            shutil.copytree(src_profiles, root / "exploit" / "profiles" / "uar",
+                            dirs_exist_ok=True)
             dst_inc = root / conv.OUTPUT_REL
             dst_inc.parent.mkdir(parents=True)
             shutil.copyfile(BUILTIN_INC, dst_inc)

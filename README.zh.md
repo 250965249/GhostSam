@@ -149,9 +149,11 @@ payload 读取少量由 App 经 ADB 注入的 `GHOSTSAM_*` 环境变量（例如
 fork 新增的第三条 payload 方案：在设置中把 Root 方式选为 **UAR**（环境变量
 `GHOSTSAM_CHAIN=uar`）。它按 `uname -r` 整串精确匹配内核 profile，走公开的
 6.12 UAR（TCP OOO-queue UAF）链并复用 GhostSam 的 `su_daemon` / `ksud`
-late-load 流程。当前内置 SM-S948U1 `S948USQU6ZZKU`（6.12.69 p964381c）一个
-profile；其他固件/机型没有匹配 profile 时 fail-closed 返回 unsupported（s22
-5.10 暂未接入）。它仍走同一 KernelSU 校验路径。
+late-load 流程。当前内置两个 profile：SM-S948U1 `S948USQU6ZZKU`（6.12.69
+p964381c，s26）与 **SM-S9380 `S9380ZCSDCZH1`**（6.6.98 p5a696e2，新增
+s9380 / S25 Ultra 系列，仅支持 UAR 方案）；其他固件/机型没有匹配 profile
+时 fail-closed 返回 unsupported（s22 5.10 暂未接入）。它仍走同一 KernelSU
+校验路径。
 
 > 这是实验性通道：profile 静态定标但尚未真机验证，Samsung KDP/cred_jar_ro 与
 > panic 风险见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)（含 profile 生成方法）。

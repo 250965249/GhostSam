@@ -14,6 +14,9 @@ socket 浅拷贝父 socket 的 OOO（out-of-order）RB 树，随后子 socket �
 
 - **s26**（KMI `android16-6.12`）与 **zf8**（KMI `android16-6.12`）的
   `preload.so` 内嵌 UAR 链（`exploit/src/chains/uar/`）。
+- **s9380**（Galaxy S25 Ultra / SM-S9380 / `pa3q`，KMI `android15-6.6`，新增
+  series）：仅接入 UAR 链，没有 Ghostlock / dirtyfrag 机型表；未设置
+  `GHOSTSAM_CHAIN=uar` 时直接返回 unsupported。
 - **s22**（`android12-5.10`）v1 未接入 5.10 UAR 链：设置 `GHOSTSAM_CHAIN=uar`
   时直接返回 `RC_UNSUPPORTED`，不触碰内核。
 - 链逻辑移植自公开的 6.12 实现
@@ -27,17 +30,22 @@ socket 浅拷贝父 socket 的 OOO（out-of-order）RB 树，随后子 socket �
 UAR 链**按 `uname -r` 整串精确匹配**内核 profile（不是按机型或 build 表粗匹配）。
 没有匹配 profile 的内核一律 fail-closed，不会发起任何内核写。
 
-当前随仓库内置的 profile（`exploit/profiles/uar/s26/`）：
+当前随仓库内置的 profile：
 
-| 字段 | 值 |
-| --- | --- |
-| 机型 / 固件 | SM-S948U1（S26 Ultra）· `S948USQU6ZZKU`（One UI 9.5 beta） |
-| 内核 release | `6.12.69-android16-6-p964381c-abogkiS948USQU6ZZKU-4k` |
-| 来源 | 该 build 的真实 `boot.img` 解出的 kernel：BTF 取结构偏移，kallsyms 取符号 |
-| `verified` | `0`（仅静态定标，未真机验证） |
+| 文件 | 机型 / 固件 | 内核 release | `verified` |
+| --- | --- | --- | --- |
+| `exploit/profiles/uar/s26/s948u1-s948usqu6zzku-6.12.69.json` | SM-S948U1（S26 Ultra）· `S948USQU6ZZKU`（One UI 9.5 beta） | `6.12.69-android16-6-p964381c-abogkiS948USQU6ZZKU-4k` | `0` |
+| `exploit/profiles/uar/s9380/s9380-zh1-6.6.98.json` | SM-S9380（S25 Ultra）· `S9380ZCSDCZH1`（One UI 8.5） | `6.6.98-android15-8-p5a696e2-abogkiS9380ZCSDCZH1-4k` | `0` |
 
-> 其他 S26 / S26+ / S26 Ultra / Z Fold8 固件、以及 S22 全系，在补齐对应内核镜像
-> 并生成 profile 之前都会返回 "no profile for kernel ...; channel unsupported"。
+每个 profile 均由对应 build 的真实 `boot.img` 解出的 kernel：BTF 取结构偏移，
+kallsyms 取符号；`verified=0` 表示仅静态定标、未真机验证。s9380 的 6.6.98
+kernel 结构偏移与 6.12 不同（例如 `tcp_sock.out_of_order_queue` 0x858、
+`sk_omem_alloc` 0x148、`sk_buff_fclones` skb2 0xf0 / fclone_ref 0x1e0），
+全部由 profile 携带，链逻辑不含硬编码结构偏移。
+
+> 其他 S26 / S26+ / S26 Ultra / Z Fold8 固件、其他 S25 Ultra 固件（如
+> `S9380ZCSDCZI1`）以及 S22 全系，在补齐对应内核镜像并生成 profile 之前都会
+> 返回 "no profile for kernel ...; channel unsupported"。
 
 ### 生成新 profile
 
@@ -57,9 +65,11 @@ python3 tools/uar_profiles_to_c.py
 python3 tools/uar_profiles_to_c.py --check     # CI / 提交前校验是否过期
 
 # 重建 payload 并更新 App 资产
-cd exploit && make s26 zf8
+cd exploit && make s26 zf8 s9380
 cp build/s26/bin/preload.so ../app/app/src/main/assets/payloads/s26/preload.so
 cp build/zf8/bin/preload.so ../app/app/src/main/assets/payloads/zf8/preload.so
+cp build/s9380/bin/preload.so ../app/app/src/main/assets/payloads/s9380/preload.so
+cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 ```
 
 `tools/uar_profile.py` 会自动解析内核内嵌 BTF 取得全部结构偏移，并从 kallsyms
@@ -111,6 +121,9 @@ cp build/zf8/bin/preload.so ../app/app/src/main/assets/payloads/zf8/preload.so
 - 需要至少 4 个可用 CPU；SELinux permissive 会话存在 Knox watchdog 风险（与
   既有 no-ksu 模式相同，成功后由 KernelSU 恢复 enforcing）。
 - s22（5.10）未接入；其他机型/固件需要先补对应内核的 profile。
+- s9380（6.6.98）的链逻辑复用同一 UAR 源码，由 profile 提供 6.6 布局
+  （`out_of_order_queue` 等）；同样未真机验证，KDP/cred_jar_ro 风险相同。它的
+  机型条目标记 `experimental=true`，且仅支持 UAR 方案。
 
 ## 5. 许可
 

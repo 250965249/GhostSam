@@ -129,6 +129,22 @@ internal object SeriesTable {
                 "S908WVLSAGZH3",
             ),
         ),
+        Series(
+            id = "s9380",
+            kmi = "android15-6.6",
+            preloadPath = "/data/local/tmp/preload.so",
+            experimental = true,
+            customLine = false,
+            codenames = setOf(
+                "pa3q",
+            ),
+            models = setOf(
+                "SM-S9380",
+            ),
+            builds = setOf(
+                "S9380ZCSDCZH1",
+            ),
+        ),
     )
 
     val BY_CODENAME: Map<String, Series> = buildMap {

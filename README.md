@@ -163,11 +163,12 @@ safe subset.
 
 A third payload scheme added by the fork: choose **UAR** as the root method in
 Settings (env `GHOSTSAM_CHAIN=uar`). It matches a kernel profile on the exact
-`uname -r` string, runs the public 6.12 UAR (TCP OOO-queue UAF) chain and
-reuses GhostSam's `su_daemon` / `ksud` late-load flow. One profile is bundled
-for SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c); other firmware/models without
-a matching profile fail closed as unsupported (s22/5.10 is not wired yet). It
-uses the same KernelSU verification path.
+`uname -r` string, runs the public UAR (TCP OOO-queue UAF) chain and reuses
+GhostSam's `su_daemon` / `ksud` late-load flow. Two profiles are bundled:
+SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c, s26) and **SM-S9380
+`S9380ZCSDCZH1`** (6.6.98 p5a696e2, new s9380 / S25 Ultra series, UAR-only);
+other firmware/models without a matching profile fail closed as unsupported
+(s22/5.10 is not wired yet). It uses the same KernelSU verification path.
 
 > Experimental: the profile is statically calibrated but not device-verified,
 > and the Samsung KDP/cred_jar_ro and panic risks are described in
