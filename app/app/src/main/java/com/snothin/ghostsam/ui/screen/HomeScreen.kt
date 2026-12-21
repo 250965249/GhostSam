@@ -67,6 +67,7 @@ import com.snothin.ghostsam.data.channel.AdbPairService
 import com.snothin.ghostsam.data.device.DeviceMatcher
 import com.snothin.ghostsam.data.device.DeviceSnapshot
 import com.snothin.ghostsam.data.channel.ExecutionMode
+import com.snothin.ghostsam.data.channel.LocalUarBackend
 import com.snothin.ghostsam.data.exploit.ExploitPhase
 import com.snothin.ghostsam.data.exploit.ExploitViewModel
 import com.snothin.ghostsam.data.exploit.PayloadScheme
@@ -141,11 +142,26 @@ private fun HomeMiuix(
     // Adb connection state: subscribe connectedFlow (real-time); the old broadcast + ON_RESUME
     // sampling read a fake disconnect during the TCP loopback switch.
     val adbConnected by AdbController.connectedFlow.collectAsState()
-    val channelConnected = when (executionMode) {
-        ExecutionMode.Shizuku -> shizukuConnected
-        ExecutionMode.Adb -> adbConnected
+    var payloadScheme by remember { mutableStateOf(SettingsPrefs.payloadScheme(context)) }
+    LaunchedEffect(Unit) {
+        SettingsPrefs.payloadSchemeFlow.drop(1).collect { payloadScheme = it }
     }
-    val evidence = rememberHomeEvidence(channelConnected)
+    var payloadEnabled by remember { mutableStateOf(SettingsPrefs.localPayload(context)) }
+    LaunchedEffect(Unit) {
+        SettingsPrefs.localPayloadFlow.drop(1).collect { payloadEnabled = it }
+    }
+    val localUarReady =
+        payloadScheme == PayloadScheme.Uar && !payloadEnabled && LocalUarBackend.isReady(context)
+    val channelConnected = if (localUarReady) {
+        true
+    } else {
+        when (executionMode) {
+            ExecutionMode.Shizuku -> shizukuConnected
+            ExecutionMode.Adb -> adbConnected
+            ExecutionMode.Local -> false
+        }
+    }
+    val evidence = rememberHomeEvidence(channelConnected, localUarReady)
     val ksuActive = evidence.ksuActive
     val moduleActive = evidence.moduleActive
     val noksuSession = evidence.noksuSession
@@ -162,14 +178,6 @@ private fun HomeMiuix(
     val exploitPhase by exploitPhaseFlow.collectAsState(exploitViewModel.uiState.value.phase)
     val exploiting = exploitPhase.isRunning
 
-    var payloadEnabled by remember { mutableStateOf(SettingsPrefs.localPayload(context)) }
-    LaunchedEffect(Unit) {
-        SettingsPrefs.localPayloadFlow.drop(1).collect { payloadEnabled = it }
-    }
-    var payloadScheme by remember { mutableStateOf(SettingsPrefs.payloadScheme(context)) }
-    LaunchedEffect(Unit) {
-        SettingsPrefs.payloadSchemeFlow.drop(1).collect { payloadScheme = it }
-    }
     var ksudVariant by remember { mutableStateOf(SettingsPrefs.ksudVariant(context)) }
     LaunchedEffect(Unit) {
         SettingsPrefs.ksudVariantFlow.drop(1).collect { ksudVariant = it }
@@ -408,6 +416,7 @@ private fun HomeMiuix(
                     disconnectedDetailRes = when (executionMode) {
                         ExecutionMode.Shizuku -> R.string.home_status_disconnected_detail_shizuku
                         ExecutionMode.Adb -> R.string.home_status_disconnected_detail_adb
+                        ExecutionMode.Local -> R.string.home_status_disconnected_detail_adb
                     },
                     disconnectedDetailOverride = if (executionMode == ExecutionMode.Adb && tcpPersist) {
                         context.getString(

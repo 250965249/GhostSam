@@ -84,7 +84,7 @@ internal class HomeEvidence internal constructor(
         }
     }
 
-    suspend fun pollUntilActive(channelConnected: Boolean) {
+    suspend fun pollUntilActive(channelConnected: Boolean, localUar: Boolean) {
         val suReady = withContext(Dispatchers.IO) { SuController.isAvailable() }
         suAvailable = suReady
         suProbeDone = true
@@ -95,13 +95,28 @@ internal class HomeEvidence internal constructor(
         // via shell uid + su uid=0.
         var backoffMs = 1_000L
         while (!ksuActive) {
+            if (localUar) {
+                val token = ExploitPrefs.currentBootToken()
+                val state = withContext(Dispatchers.IO) { BootStateFile.read(context) }
+                if (state?.bootId == token && state.status == "0") {
+                    ksuActive = true
+                    val noksu = state.mode == "noksu" &&
+                        !ExploitPrefs.isKsudUpgraded(context)
+                    noksuSession = noksu
+                    moduleActive = !noksu
+                }
+            }
             if (channelConnected) {
-                val moduleOk = withContext(Dispatchers.IO) { KernelSuProbe.isActiveViaShizuku() }
+                val moduleOk = if (localUar) {
+                    false
+                } else {
+                    withContext(Dispatchers.IO) { KernelSuProbe.isActiveViaShizuku() }
+                }
                 if (moduleOk) {
                     ksuActive = true
                     moduleActive = true
                     noksuSession = false
-                } else if (!noksuSession) {
+                } else if (!localUar && !noksuSession) {
                     when (withContext(Dispatchers.IO) { KernelSuProbe.suAuthState() }) {
                         KernelSuProbe.SuAuthState.Rooted -> {
                             ksuActive = true
@@ -119,8 +134,15 @@ internal class HomeEvidence internal constructor(
                     ksuActive = true
                     moduleActive = false
                     noksuSession = true
-                } else if (ExploitPrefs.isReceiptVerified(context, ExploitPrefs.currentBootToken())) {
-                    ksuActive = true
+                } else {
+                    val token = ExploitPrefs.currentBootToken()
+                    if (ExploitPrefs.isReceiptVerified(context, token)) {
+                        ksuActive = true
+                        val noksu = ExploitPrefs.receiptMode(context) == "noksu" &&
+                            !ExploitPrefs.isKsudUpgraded(context)
+                        noksuSession = noksu
+                        moduleActive = !noksu
+                    }
                 }
             }
             if (!ksuActive) {
@@ -134,15 +156,16 @@ internal class HomeEvidence internal constructor(
         var flipDelay = 3_000L
         while (noksuSession && !moduleActive) {
             delay(flipDelay)
-            val suOk = withContext(Dispatchers.IO) {
-                if (SuController.isAvailable()) {
-                    true
-                } else {
-                    SuController.invalidateCache()
-                    SuController.isAvailable()
-                }
+            val moduleReady = withContext(Dispatchers.IO) {
+                if (!SuController.isAvailable()) SuController.invalidateCache()
+                val suOk = SuController.isAvailable()
+                if (suOk) return@withContext true
+                if (!localUar) return@withContext false
+                val token = ExploitPrefs.currentBootToken()
+                val state = BootStateFile.read(context)
+                state?.bootId == token && state.status == "0" && state.mode != "noksu"
             }
-            if (suOk) {
+            if (moduleReady) {
                 suAvailable = true
                 moduleActive = true
                 noksuSession = false
@@ -224,15 +247,15 @@ private val rootTimeFormat by lazy { SimpleDateFormat("MM/dd HH:mm", Locale.getD
 private fun formatRootTime(millis: Long): String = rootTimeFormat.format(Date(millis))
 
 @Composable
-internal fun rememberHomeEvidence(channelConnected: Boolean): HomeEvidence {
+internal fun rememberHomeEvidence(channelConnected: Boolean, localUar: Boolean): HomeEvidence {
     val appContext = LocalContext.current.applicationContext
     val evidence = remember { HomeEvidence(appContext) }
     // Lifecycle gating: Compose effects do not pause on STOP; keep the loop STARTED-gated
     // (it used to keep running in the background).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(channelConnected, lifecycle) {
+    LaunchedEffect(channelConnected, localUar, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            launch { evidence.pollUntilActive(channelConnected) }
+            launch { evidence.pollUntilActive(channelConnected, localUar) }
             launch {
                 while (true) {
                     delay(MANAGER_POLL_MILLIS)

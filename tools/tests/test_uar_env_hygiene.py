@@ -184,7 +184,65 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("DECOY_INCOMPLETE", stage_b)
         self.assertIn("STAGEB_SAFE_MISS", source)
         self.assertIn("STAGEC_SAFE_MISS", source)
-        self.assertIn("FAST_STAGE_A_EXHAUSTED", source)
+        self.assertIn("FAST_STAGE_A_MISS; continuing generic fallback", source)
+        self.assertNotIn("FAST_STAGE_A_EXHAUSTED", source)
+
+    def test_app_hosted_uar_runs_without_adb(self):
+        backend = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/channel/LocalUarBackend.kt"
+        ).read_text(encoding="utf-8")
+        runtime = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/channel/ExploitBackend.kt"
+        ).read_text(encoding="utf-8")
+        cmake = (
+            REPO / "app/app/src/main/cpp/CMakeLists.txt"
+        ).read_text(encoding="utf-8")
+        gradle = (REPO / "app/app/build.gradle.kts").read_text(encoding="utf-8")
+        umh = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+        bootclaim = (
+            REPO / "exploit/src/series/s9380/bootclaim.c"
+        ).read_text(encoding="utf-8")
+        root_verifier = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/RootVerifier.kt"
+        ).read_text(encoding="utf-8")
+        home_evidence = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/ui/screen/HomeEvidence.kt"
+        ).read_text(encoding="utf-8")
+        stdout_drain = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/ProcessStdoutDrain.kt"
+        ).read_text(encoding="utf-8")
+        view_model = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/ExploitViewModel.kt"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("LocalUarBackend(context)", runtime)
+        self.assertIn('RUNNER_NAME = "libgsuar.so"', backend)
+        self.assertIn("ProcessBuilder(runner.absolutePath)", backend)
+        self.assertIn("GHOSTSAM_UAR_HELPER", backend)
+        self.assertIn("GHOSTSAM_KSUD_SOURCE", backend)
+        self.assertIn("GHOSTSAM_BOOT_STATE_PATH", backend)
+        self.assertIn("add_executable(gsuar", cmake)
+        self.assertIn('OUTPUT_NAME "gsuar"', cmake)
+        self.assertIn(
+            'RUNTIME_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"',
+            cmake,
+        )
+        self.assertIn("useLegacyPackaging = true", gradle)
+        self.assertIn("GHOSTSAM_UAR_HELPER", umh)
+        self.assertIn("GHOSTSAM_KSUD_SOURCE", umh)
+        self.assertIn("GHOSTSAM_BOOT_STATE_PATH", bootclaim)
+        self.assertIn("BOOT_STATE_PATH", bootclaim)
+        self.assertIn("LOG_MODE_NOKSU", bootclaim)
+        self.assertIn("backend.kind == ExecutionMode.Local && boot.succeeded()", root_verifier)
+        self.assertIn("pollUntilActive(channelConnected, localUar)", home_evidence)
+        self.assertIn("state.status == \"0\"", home_evidence)
+        self.assertIn("captureDelta", stdout_drain)
+        self.assertIn("takeDelta()", view_model)
+        self.assertIn("useLocalUar = scheme == PayloadScheme.Uar && profileId == null", view_model)
 
 
 if __name__ == "__main__":

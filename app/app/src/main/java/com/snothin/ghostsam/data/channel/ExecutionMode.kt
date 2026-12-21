@@ -4,10 +4,14 @@ package com.snothin.ghostsam.data.channel
  *  both act as shell (uid 2000). Persisted under `execution_mode`. */
 enum class ExecutionMode {
     Adb,
-    Shizuku;
+    Shizuku,
+    /** App-hosted UAR runner selected automatically by payload scheme, never persisted as a channel. */
+    Local;
 
     companion object {
-        fun parse(raw: String?): ExecutionMode =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: Adb
+        fun parse(raw: String?): ExecutionMode {
+            val parsed = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            return if (parsed == null || parsed == Local) Adb else parsed
+        }
     }
 }

@@ -119,6 +119,11 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // Executable native runners (libgsuar.so) must be extracted so the
+            // app can launch them directly from nativeLibraryDir.
+            useLegacyPackaging = true
+        }
         resources.excludes += "/META-INF/**/{AL2.0,LGPL2.1}"
         resources.excludes += "/META-INF/**/{LICENSE*,NOTICE*,README*}"
         resources.excludes += "org/bouncycastle/pqc/**"

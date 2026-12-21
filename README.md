@@ -161,7 +161,8 @@ them from those repositories when bumping the version.
 ## Usage
 
 1. Install the APK on a supported device (or build it as shown above).
-2. Enable USB debugging and connect over ADB.
+2. For UAR, no ADB or wireless debugging is required: the app directly launches
+   the bundled executable runner. Other schemes still use ADB or Shizuku.
 3. In the app, pick the install path:
    - **dirtyfrag (recommended)**: a single run - the chain deploys and
      late-loads the KernelSU module directly.
@@ -204,6 +205,13 @@ and SukiSU-Nova for late-load; KernelSU-Next and SukiSU-Nova are open for
 user-side device testing and are not yet claimed device-verified. MapleSU
 remains gated off.
 
+For UAR the app stages the root helper, `ksud`, and boot-state file in private
+app storage, then executes `libgsuar.so` directly from `nativeLibraryDir`.
+Fast Stage A runs up to 32 attempts and falls through to the generic scan on a
+miss (`FAST_STAGE_A_MISS`). Under the app's four-CPU cpuset it automatically
+uses the valid `a45` role mapping; when `/proc/slabinfo` is unreadable, Stage B
+uses a conservative fixed free-slab estimate.
+
 Other firmware/models without an exact or compatible profile fail closed as
 unsupported (s22/5.10 is not wired yet). Same-KMI updates can try the
 compatibility fallback first; if offsets changed, a newly generated and
@@ -214,11 +222,11 @@ limits and the current verification record.
 ## Relationship to DFRoot
 
 [DFRoot](https://github.com/diabl0w/DFRoot) by @diabl0w is a focused,
-minimal implementation of the public DirtyFrag technique. GhostSam
-integrates the earlier work (the Ghostlock exploit chains for S22 / S26 /
-Z Fold8) into one toolkit, so the project is larger and more involved
-overall - yet its dirtyfrag path is still fast: a single run deploys and
-late-loads KernelSU. Give it a try; feedback, issues and PRs are welcome.
+minimal implementation of DirtyFrag (`CVE-2026-43284`). GhostSam's UAR path
+remains `CVE-2026-143204` and does not mix in DirtyFrag's primitive; it borrows
+only DFRoot's app-hosted execution model by shipping an executable native
+runner in `nativeLibraryDir` and launching it directly from the app. GhostSam
+also integrates the Ghostlock exploit chains for S22 / S26 / Z Fold8.
 
 Both implementations build on the same public technique; see
 [NOTICE](NOTICE) for the provenance statement.

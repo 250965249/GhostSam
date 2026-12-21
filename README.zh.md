@@ -3,8 +3,8 @@
 **中文** | [English](README.md)
 
 面向三星 Galaxy S22 / S25 Ultra / S26 / Z Fold8 的内核提权工具包（Android
-12 及以上，内核 5.10-6.18），附带一个通过 ADB 驱动全流程的 Android 管理端
-App。
+12 及以上，内核 5.10-6.18）。UAR 由 App 内置 runner 直接在本机执行，无需
+ADB 或无线调试；其他链路仍可使用 ADB / Shizuku 驱动。
 
 源码树包含三条按机型划分的 Ghostlock 漏洞利用链（竞争性利用）、一条按内核
 profile 匹配的 UAR（CVE-2026-143204）链、一条按内核版本匹配的 dirtyfrag
@@ -18,7 +18,8 @@ profile 匹配的 UAR（CVE-2026-143204）链、一条按内核版本匹配的 d
 - **安装路径**：
   - **UAR（CVE-2026-143204）**：按内核 profile 匹配的 TCP OOO
     queue UAF 链。SM-S9380 不写已提交的 cred，并经伪造的 UMH work item
-    late-load KernelSU。
+    late-load KernelSU。App 从 `nativeLibraryDir` 直接启动
+    `libgsuar.so`，不要求无线调试。
   - **dirtyfrag（推荐，更快）**：单次运行即完成——经由 xfrm-ESP 页缓存
     4 字节写（CVE-2026-43284）部署 KernelSU 内核模块并直接 late-load，无需
     赢下竞争。
@@ -80,6 +81,8 @@ UAR 优先精确匹配 `uname -r`；没有精确项时，可复用同机型、�
 内置的 SM-S9380 `S9380ZCSDCZH1` profile 已通过 UMH root 路径真机验证；
 SM-S948U1 `S948USQU6ZZKU` profile 仍为静态定标。profile 格式、验证范围、
 耗时与安全边界见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
+UAR 的快速 Stage A 最多尝试 32 次；若仍未命中，会打印
+`FAST_STAGE_A_MISS` 并继续通用扫描，不再把一次快速路径 miss 当成整条链失败。
 
 ## 仓库结构
 
@@ -146,7 +149,8 @@ make lkm KDIR=/path/to/kernel-build-dir
 ## 使用
 
 1. 在受支持的设备上安装 APK（或按上文自行构建）。
-2. 打开 USB 调试，通过 ADB 连接。
+2. 选择 UAR 时无需启用无线调试；Runner 会由 App 直接启动。其他方案按需连接
+   ADB 或 Shizuku。
 3. 在 App 内选择安装路径：
    - **dirtyfrag（推荐）**：单次运行——链直接完成 KernelSU 模块的部署与
      late-load。
@@ -183,6 +187,10 @@ GhostSam 的 `su_daemon` / `ksud` late-load 流程。没有精确项时，可使
 稳定承诺。UAR 已开放 KernelSU、KernelSU-Next、SukiSU-Nova 的 late-load；
 其中 KernelSU-Next 和 SukiSU-Nova 面向用户侧真机测试开放，尚不作为已真机
 验证承诺；MapleSU 仍保持门控关闭。
+App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进 App
+私有目录，再直接执行随 APK 提取的 `libgsuar.so`。在 App 的 4-CPU
+cpuset 下，Stage A 自动选用有效映射（S9380 为 `a45`）；无法读取
+`/proc/slabinfo` 时 Stage B 使用保守的固定空闲量估算。
 
 既无精确也无兼容 profile 的其他固件/机型 fail-closed 返回 unsupported
 （s22 5.10 暂未接入）。同 KMI 系统更新可先尝试兼容回退；若偏移已经改变，
@@ -191,11 +199,12 @@ GhostSam 的 `su_daemon` / `ksud` late-load 流程。没有精确项时，可使
 
 ## 与 DFRoot 的关系
 
-[DFRoot](https://github.com/diabl0w/DFRoot)（@diabl0w）是公开 DirtyFrag 技术
-的专注、极简实现。GhostSam 把之前的工作（S22 / S26 / Z Fold8 的 Ghostlock
-利用链）集成进同一个工具集，因此整个项目更大、也更为复杂——但 dirtyfrag
-路径依然迅速：单次运行即完成部署与 late-load。欢迎体验，也欢迎提 Issue 或
-PR。
+[DFRoot](https://github.com/diabl0w/DFRoot)（@diabl0w）是公开 DirtyFrag
+（CVE-2026-43284）技术的专注、极简实现。GhostSam 的 UAR 链仍是
+CVE-2026-143204，不混用 DirtyFrag 原语；这里只借鉴 DFRoot 的 App-hosted
+执行方式：把 native payload 作为可执行 `.so` 随 `nativeLibraryDir` 提取，由
+App 直接启动。GhostSam 另外集成了 S22 / S26 / Z Fold8 的 Ghostlock 利用链，
+因此整体更大、也更复杂。
 
 两者基于同一公开技术；来源声明见 [NOTICE](NOTICE)。
 

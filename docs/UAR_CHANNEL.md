@@ -1,6 +1,7 @@
 # UAR 提权通道（CVE-2026-143204）
 
-> 状态：**SM-S9380 UMH 路径已真机验证；SM-S948U1 仍为静态定标**。SM-S9380
+> 状态：**SM-S9380 UMH 路径已真机验证；App 本地无 ADB runner 已接入；SM-S948U1
+> 仍为静态定标**。SM-S9380
 > 已完成 7 个干净 boot 的 `root_proof` / 安全退出验证，当前不承诺 3 秒级
 > 稳定耗时。UAR 已开放 KernelSU-Next / SukiSU-Nova 供用户侧真机测试，
 > MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
@@ -100,11 +101,12 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 `1`（该字段目前仅用于日志展示）。兼容回退命中会在运行时再次清零。
 
 精确固件若已完成真机 Stage A 时序验证，可用
-`--fast-stage-a-map 0 --fast-stage-a-spec 0 --fast-stage-a-attempts 16` 把两组
+`--fast-stage-a-map 0 --fast-stage-a-spec 0 --fast-stage-a-attempts 32` 把两组
 命中配置交替作为优先尝试；S9380 当前 `spec=0/1` 分别对应
 `payload=32768 / delay=24 / storm=40` 与 `payload=32768 / delay=32 / storm=64`，
-16 次失败后安全退出并要求重启，不再进入长时间通用扫描。三个字段省略时默认均
-为 `0`，即关闭快速路径。Stage B/C 还可通过 `--fast-stage-b-spec`、
+32 次 miss 后打印 `FAST_STAGE_A_MISS` 并继续通用扫描；通用扫描仍受全局
+deadline、port slot 与 hazardous 状态保护。三个字段省略时默认均为 `0`，即关闭
+快速路径。Stage B/C 还可通过 `--fast-stage-b-spec`、
 `--fast-stage-c-spec`、`--fast-write-attempts` 优先尝试已验证的写时序；S9380
 当前使用 `0 / 0 / 8`，Stage C 只允许 `lead=0` 候选。
 
@@ -130,9 +132,11 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
 ## 3. 运行方式
 
 1. App：设置 → Root 方式 → **UAR**（会保存 `payload_scheme=Uar`）。
-2. App 在原有 preload 启动链路里注入环境变量 `GHOSTSAM_CHAIN=uar`，其余
-   preflight / staging / KernelSU 校验流程不变；日志头显示
-   `ghostsam (CVE-2026-143204)`。
+2. UAR 自动选择 `LocalUarBackend`，不要求 ADB 或无线调试。App 把 UAR
+   root helper / `ksud` 写入私有目录，跳过无用的大体积 `preload.so` 拷贝，
+   然后从 `nativeLibraryDir` 直接执行 `libgsuar.so`；日志中
+   `backend=Local UAR`。`useLegacyPackaging = true` 保证该可执行 runner 会被
+   提取到可执行目录。其他非 UAR 方案仍走 ADB / Shizuku。
 3. `s26/zf8` 的 `run_exploit()` 在原有 pselect / iosubmit 分发之前检查该环境
    变量，命中则调用 `uar_run_exploit()`：
    - 依次检查 `CVE143204_PROFILE` / `--profile` 指定的 JSON，否则优先按完整
@@ -145,9 +149,14 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
      `call_usermodehelper_exec_work`，不写已提交的 cred；
    - decoy 在 hazardous purge 前接管 reclaim miss，Stage B/C 通过副作用或
      daemon socket 区分真命中与 `SAFE_MISS`；危险描述符转交 keeper 后重试；
-   - 成功进入 root 后：fork/exec `/data/local/tmp/cve-2026-43499-root --daemon`
-     （`ALLOW_SHELL=1`，no-ksu 时跳过 ksud），只允许默认 KernelSU 的
-     `ksu_stage_load()` + `umh_request_ksu()` 完成 late-load。
+   - 成功进入 root 后：由 `GHOSTSAM_UAR_HELPER` 指向的 helper 启动
+     `--daemon`（默认仍为 `/data/local/tmp/cve-2026-43499-root`），no-ksu 时
+     跳过 ksud；App 本地模式先通过 root daemon 把私有目录中的
+     `GHOSTSAM_KSUD_SOURCE` 复制到 `/data/local/tmp/ksud`，再执行
+     `ksu_stage_load()` + `umh_request_ksu()`。Shell/ADB 模式保持原路径。
+   - App 本地模式通过 `GHOSTSAM_BOOT_STATE_PATH` 把 boot claim 状态放进私有
+     文件；App 的 CPU 集合若使 profile 的 `r0` 无效，则自动选用探测到的
+     `a45`。读不到 `/proc/slabinfo` 时 Stage B 使用 `free_est=1024` 的保守估算。
 
 ### 返回码
 
@@ -179,6 +188,9 @@ keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
   生成 profile、快速时序并完成真机验证；跨 KMI 的新内核直接 fail-closed。
 - **KSud variant**：UAR 开放 KernelSU、KernelSU-Next、SukiSU-Nova；
   Next / SukiSU 目前是用户自测入口，不计入维护者已验证矩阵；MapleSU 仍关闭。
+- **与 DFRoot 的边界**：公开 DFRoot 使用 DirtyFrag/CVE-2026-43284，并非 UAR。
+  GhostSam 仅复用了它的 App-hosted native runner 方式，没有替换或混用 UAR
+  漏洞原语。
 - s22（5.10）未接入；其他机型/固件需要先补对应内核的 profile。
 
 ## 5. 许可
