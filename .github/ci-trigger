@@ -1,1 +1,1 @@
-manual rerun 2026-12-21T07:42Z: fix nullable boot-state checks and NDK r30 pthread linkage.
+manual rerun 2026-12-21T08:05Z: fix local UAR uptime gate using SystemClock.elapsedRealtime.
