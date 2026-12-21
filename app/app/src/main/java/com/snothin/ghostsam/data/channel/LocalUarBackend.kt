@@ -85,7 +85,7 @@ internal class LocalUarBackend(private val context: Context) : ExploitBackend {
             processEnv["GHOSTSAM_UAR_HELPER"] = localFile(Contract.ROOT_HELPER).absolutePath
             processEnv["GHOSTSAM_KSUD_SOURCE"] = localFile(Contract.KSUD).absolutePath
             processEnv["GHOSTSAM_BOOT_STATE_PATH"] = localFile(Contract.BOOT_LOG).absolutePath
-            processEnv[Contract.ENV_ROOT_PROOF] = localFile(Contract.ROOT_PROOF).absolutePath
+            processEnv[Contract.ENV_ROOT_PROOF] = Contract.ROOT_PROOF
             processEnv[Contract.ENV_SU_SOCKET] = socketPath(context)
             builder.start()
         }

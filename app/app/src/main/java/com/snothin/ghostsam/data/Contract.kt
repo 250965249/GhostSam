@@ -51,7 +51,7 @@ object Contract {
     /** Kernel/userspace family consumed by the native late-load handoff. */
     const val ENV_KSU_VARIANT = "GHOSTSAM_KSU_VARIANT"
 
-    /** App-private root proof path for Local UAR; defaults to ROOT_PROOF for Shell backends. */
+    /** Root proof base path override for Local UAR; defaults to ROOT_PROOF. */
     const val ENV_ROOT_PROOF = "GHOSTSAM_ROOT_PROOF_PATH"
 
     /** App-private su_daemon socket path for Local UAR; Shell backends use SOCKET. */

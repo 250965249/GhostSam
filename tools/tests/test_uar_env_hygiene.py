@@ -247,6 +247,10 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn('const val ENV_ROOT_PROOF = "GHOSTSAM_ROOT_PROOF_PATH"', contract)
         self.assertIn("Contract.ENV_ROOT_PROOF", backend)
         self.assertIn("Contract.ROOT_PROOF", backend)
+        self.assertIn(
+            "processEnv[Contract.ENV_ROOT_PROOF] = Contract.ROOT_PROOF",
+            backend,
+        )
         self.assertIn("root_proof.", backend)
         self.assertIn("const char *paths[3]", bootclaim)
         self.assertIn("BOOT_STATE_ROOT_PATH", bootclaim)

@@ -303,6 +303,14 @@ Stage B 固定池同时用历史命中最好的
 `kernelsu driver verified version=35100 uapi=6 flags=0x5`，host `exit 0`，
 总耗时 `8.52s`，未重启。
 
+随后对 `auto-20261221-1612` 做真实 App-local SukiSU 复测时，Stage B 与
+Stage C 均成功、daemon socket 为 `root` 且命令输出 `uid=0(root)`；但 root
+proof 被写入 App 私有目录时返回 `Operation not permitted`，随后
+`root_proof read errno=22` 终止，ksud 未执行，SukiSU 管理器保持未安装。该结果
+说明临时 root 已建立但完整提权尚未完成；现已把 App-local 的
+`GHOSTSAM_ROOT_PROOF_PATH` 恢复为公共临时 nonce 路径，下一步需构建新 APK 后
+再次实测确认 ksud late-load。
+
 #### 2026-12-21 发布级回归（`auto-20261221-1253`）
 
 提交 `e36af7274dfe8ed112409dc1f6f0b540569309a5` 触发的
@@ -375,12 +383,14 @@ Stage B/C 重试并仍需满足同一安全边界。
 
 ### App-local 临时文件清理
 
-- `root_proof` 使用一次性 nonce 后缀；App-local 路径位于
-  `GHOSTSAM_ROOT_PROOF_PATH` 指向的 App 私有目录，其余后端回退到
-  `/data/local/tmp/root_proof.<nonce>`。runner 先以 `O_NOFOLLOW | O_NONBLOCK`
-  打开并校验普通文件类型、root 属主与本次 nonce，再立即 unlink；公共目录无法
-  直接删除时由同一 root daemon 兜底清除，同时清掉旧版固定名
-  `/data/local/tmp/root_proof` 及其残留变体。
+- `root_proof` 使用一次性 nonce 后缀和
+  `/data/local/tmp/root_proof.<nonce>`。三星策略下 root daemon 的 shell 无法在
+  App 私有 `files/uar-local` 创建证明文件；继续指向私有目录会在真实 App 中
+  得到 `uid=0` 后因 `Operation not permitted` 阻断 late-load。runner 以
+  `O_NOFOLLOW | O_NONBLOCK` 打开并校验普通文件类型、root 属主与本次 nonce 后，
+  立即由同一 root daemon 删除；公共目录无法直接 unlink 时由 root 兜底，同时
+  清掉旧版固定名 `/data/local/tmp/root_proof` 及残留变体。该文件只存在于校验
+  窗口内，不作为持久 staging。
 - App-local 模式不再生成 `/data/local/tmp/ghostsam-boot.log` 镜像。权威状态仍是
   `GHOSTSAM_BOOT_STATE_PATH` 指向的 App 私有文件；拿到 root 后若 `/data/adb`
   已存在，则 best-effort 复制为 `/data/adb/ghostsam-boot.log` 辅助 claim；
