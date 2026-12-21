@@ -93,10 +93,14 @@ object SettingsPrefs {
         pinProbeFlow.value = value
     }
 
-/** Effective KSU variant (single resolution point): only DfrStandalone may switch; other schemes
- *  lock Default (the stored value is never rewritten). */
+    /** DfrStandalone (and, once verified, UAR) may select the loaded kernel variant. */
+    fun supportsKsudVariant(context: Context): Boolean =
+        payloadScheme(context) == PayloadScheme.DfrStandalone
+
+    /** Effective KSU variant (single resolution point): unverified routes lock the verified
+     *  Default KernelSU path (the stored value is never rewritten). */
     fun effectiveKsudVariant(context: Context): KsudVariant =
-        if (payloadScheme(context) == PayloadScheme.DfrStandalone) ksudVariant(context) else KsudVariant.Default
+        if (supportsKsudVariant(context)) ksudVariant(context) else KsudVariant.Default
 
     fun tcpPersist(context: Context): Boolean =
         prefs(context).getBoolean(TCP_PERSIST, false)

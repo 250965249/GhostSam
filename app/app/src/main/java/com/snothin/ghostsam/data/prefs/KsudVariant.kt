@@ -1,13 +1,17 @@
 package com.snothin.ghostsam.data.prefs
 
-/** KSU kernel-side variant (standalone route only): the chain re-delivers ksud every run; an
- *  already loaded variant is not replaced - switching needs a reboot. Effective value resolves
- *  at a single point (SettingsPrefs.effectiveKsudVariant). Key: ksud_variant. */
-enum class KsudVariant {
-    Default,
-    Next,
-    SukiSU,
-    MapleSU;
+/** KSU kernel-side variant for ksud-delivering routes (DirtyFrag standalone and UAR): the chain
+ *  re-delivers ksud every run; an already loaded variant is not replaced - switching needs a
+ *  reboot. Effective value resolves at one point (SettingsPrefs.effectiveKsudVariant). */
+enum class KsudVariant(
+    val wireName: String,
+    /** UAR loader variants stay gated until each completes a clean-boot device matrix. */
+    val uarUmhVerified: Boolean,
+) {
+    Default("default", true),
+    Next("next", false),
+    SukiSU("sukisu", false),
+    MapleSU("maplesu", false);
 
     val label: String
         get() = when (this) {

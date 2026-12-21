@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+class UarEnvHygieneTests(unittest.TestCase):
+    def test_s9380_constructor_strips_ld_preload_before_uar_entry(self):
+        source = (REPO / "exploit/src/series/s9380/entry.c").read_text(
+            encoding="utf-8"
+        )
+        constructor = source.split("__attribute__((constructor))", 1)[1]
+
+        self.assertLess(
+            constructor.index('unsetenv("LD_PRELOAD")'),
+            constructor.index("run_exploit("),
+        )
+
+    def test_root_daemon_child_strips_injection_env_before_exec(self):
+        source = (REPO / "exploit/src/chains/uar/uar.c").read_text(
+            encoding="utf-8"
+        )
+        child = source.split("if (pid == 0) {", 1)[1].split("execl(", 1)[0]
+
+        self.assertIn('unsetenv("LD_PRELOAD")', child)
+        self.assertIn('unsetenv("GHOSTSAM_CHAIN")', child)
+
+    def test_packaged_s9380_payload_contains_ld_preload_cleanup(self):
+        payload = (
+            REPO / "app/app/src/main/assets/payloads/s9380/preload.so"
+        ).read_bytes()
+
+        self.assertIn(b"LD_PRELOAD", payload)
+        self.assertIn(b"GHOSTSAM_KSU_VARIANT", payload)
+        self.assertIn(b"GHOSTSAM_KSU_PACKAGE", payload)
+
+    def test_packaged_s9380_daemon_contains_variant_handoff(self):
+        daemon = (
+            REPO / "app/app/src/main/assets/payloads/s9380/su_daemon"
+        ).read_bytes()
+
+        self.assertIn(b"GHOSTSAM_KSU_VARIANT", daemon)
+        self.assertIn(b"GHOSTSAM_KSU_PACKAGE", daemon)
+        self.assertIn(b"late-load: driver not ready after 15s", daemon)
+
+    def test_unverified_ksu_variants_stay_locked_for_uar(self):
+        settings = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/prefs/SettingsPrefs.kt"
+        ).read_text(encoding="utf-8")
+        variants = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/prefs/KsudVariant.kt"
+        ).read_text(encoding="utf-8")
+        pack = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/ExploitPack.kt"
+        ).read_text(encoding="utf-8")
+        assets = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/KsudAssets.kt"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "payloadScheme(context) == PayloadScheme.DfrStandalone", settings
+        )
+        self.assertIn('Default("default", true)', variants)
+        self.assertIn('Next("next", false)', variants)
+        self.assertIn('SukiSU("sukisu", false)', variants)
+        screen = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/ui/screen/SettingsScreen.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("SettingsPrefs.supportsKsudVariant(context)", screen)
+        self.assertIn(
+            "KsudAssets.assetPath(SettingsPrefs.effectiveKsudVariant(context))",
+            pack,
+        )
+        for asset in ("ksud-next", "ksud-sukisu"):
+            self.assertIn(asset, assets)
+
+    def test_app_passes_selected_manager_package_to_native(self):
+        model = (
+            REPO
+            / "app/app/src/main/java/com/snothin/ghostsam/data/exploit/ExploitViewModel.kt"
+        ).read_text(encoding="utf-8")
+        contract = (
+            REPO / "app/app/src/main/java/com/snothin/ghostsam/data/Contract.kt"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            'const val ENV_KSU_PACKAGE = "GHOSTSAM_KSU_PACKAGE"', contract
+        )
+        self.assertIn('const val ENV_KSU_VARIANT = "GHOSTSAM_KSU_VARIANT"', contract)
+        self.assertIn("Contract.ENV_KSU_VARIANT", model)
+        self.assertIn("Contract.ENV_KSU_PACKAGE", model)
+        self.assertIn("KernelSuProbe.preferredManagerPackage(context)", model)
+
+    def test_daemon_uses_selected_package_and_content_checked_stage(self):
+        ksu = (
+            REPO / "exploit/src/common/ksu.h"
+        ).read_text(encoding="utf-8")
+        daemon = (
+            REPO / "exploit/src/common/su_daemon.h"
+        ).read_text(encoding="utf-8")
+        client = (
+            REPO / "exploit/src/common/ksu_client.c"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("ksu_env_variant", ksu)
+        self.assertIn("ksu_env_package", ksu)
+        self.assertIn("ksu_package_name_valid", ksu)
+        self.assertIn("KSU_UAR_ALLOW_NEXT    0", ksu)
+        self.assertIn("KSU_UAR_ALLOW_SUKISU  0", ksu)
+        self.assertIn("ksu_variant_uar_supported", ksu)
+        self.assertIn("KSU_VERSION_PATCHED 32841U", ksu)
+        self.assertIn("ksu_files_equal", ksu)
+        self.assertIn('"--package-name", (char *)pkg', daemon)
+        self.assertNotIn('"--package-name", "me.weishu.kernelsu"', daemon)
+        self.assertIn("ksu_variant_needs_stage", daemon)
+        self.assertIn("wait_kernelsu_control", daemon)
+        self.assertIn("ksu_files_equal(src, dst)", client)
+        verify = daemon.split(
+            "static int verify_kernelsu_control", 1
+        )[1].split("static int wait_kernelsu_control", 1)[0]
+        self.assertIn("if (rc != 0)", verify)
+
+    def test_umh_environment_carries_selected_package(self):
+        source = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("ENV_KSU_VARIANT", source)
+        self.assertIn("ENV_KSU_PACKAGE", source)
+        self.assertIn("ksu_env_variant(&variant)", source)
+        self.assertIn("ksu_env_package(variant, &pkg)", source)
+        self.assertIn("FAKE_ENV_VARIANT", source)
+        self.assertIn("FAKE_ENV_PACKAGE", source)
+
+    def test_stage_bc_has_decoy_safe_miss_path(self):
+        decoy = (
+            REPO / "exploit/src/chains/uar/decoy_umh.inc"
+        ).read_text(encoding="utf-8")
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+        source = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+
+        for token in (
+                "decoy_prepare", "decoy_arm_l", "decoy_fire_b",
+                "decoy_park", "decoy_close_clean",
+                "decoy_keeper_hold_fds_spread"):
+            self.assertIn(token, decoy)
+        self.assertIn("DECOY_ARM_L", stage_b)
+        self.assertIn("DECOY_FIRE", stage_b)
+        self.assertIn("DECOY_INCOMPLETE", stage_b)
+        self.assertIn("STAGEB_SAFE_MISS", source)
+        self.assertIn("STAGEC_SAFE_MISS", source)
+        self.assertIn("FAST_STAGE_A_EXHAUSTED", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

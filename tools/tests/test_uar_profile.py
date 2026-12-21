@@ -83,6 +83,12 @@ def _synthetic_profile() -> dict:
         "binder_obj_align": 1024,
         "pipe_buffer_size": 40,
         "pipe_buffer_ops_off": 16,
+        "fast_stage_a_map": 0,
+        "fast_stage_a_spec": 0,
+        "fast_stage_a_attempts": 0,
+        "fast_stage_b_spec": 0,
+        "fast_stage_c_spec": 0,
+        "fast_write_attempts": 0,
     })
     return p
 
@@ -92,11 +98,11 @@ class ProfileSchemaTests(unittest.TestCase):
 
     def test_key_set_and_order_match_profile_c(self):
         expected = [k for k, _ in up.PROFILE_FIELDS]
-        self.assertEqual(len(expected), 74)
+        self.assertEqual(len(expected), 80)
         self.assertEqual(expected[:8], [
             "format", "cve", "release", "arch", "label", "verified",
             "page_size", "slide_align"])
-        self.assertEqual(expected[-1], "completion_task_list_off")
+        self.assertEqual(expected[-1], "fast_write_attempts")
         self.assertEqual(len(set(expected)), len(expected))
 
     def test_json_round_trip(self):
@@ -131,6 +137,18 @@ class ProfileSchemaTests(unittest.TestCase):
 
         bad = _synthetic_profile()
         bad["pipe_buffer_ops_off"] = bad["pipe_buffer_size"]
+        with self.assertRaises(up.ProfileError):
+            up.validate_profile(bad)
+
+        bad = _synthetic_profile()
+        bad["fast_stage_a_map"] = 8
+        bad["fast_stage_a_attempts"] = 1
+        with self.assertRaises(up.ProfileError):
+            up.validate_profile(bad)
+
+        bad = _synthetic_profile()
+        bad["fast_stage_b_spec"] = 2
+        bad["fast_write_attempts"] = 1
         with self.assertRaises(up.ProfileError):
             up.validate_profile(bad)
 
@@ -500,7 +518,7 @@ class ConverterTests(unittest.TestCase):
         # field order (each initializer has exactly one comment per struct field).
         fields = fields[:len(conv.PROFILE_STRUCT_FIELDS)]
         self.assertEqual(fields, [f for f, _ in conv.PROFILE_STRUCT_FIELDS])
-        self.assertEqual(len(fields), 75)
+        self.assertEqual(len(fields), 81)
 
     def test_check_mode_current_is_clean(self):
         rc, _out, err = self._run_main(["--root", str(REPO), "--check"])

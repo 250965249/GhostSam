@@ -2,18 +2,23 @@
 
 **中文** | [English](README.md)
 
-面向三星 Galaxy S22 / S26 / Z Fold8 的内核提权工具包（Android 12 及以上，
-内核 5.10-6.18），附带一个通过 ADB 驱动全流程的 Android 管理端 App。
+面向三星 Galaxy S22 / S25 Ultra / S26 / Z Fold8 的内核提权工具包（Android
+12 及以上，内核 5.10-6.18），附带一个通过 ADB 驱动全流程的 Android 管理端
+App。
 
 源码树包含三条按机型划分的 Ghostlock 漏洞利用链（竞争性利用）、一条按内核
-版本匹配的 dirtyfrag 安装链、一个共享的用户态层，以及负责打包预构建 payload
-的管理端 App。
+精确 profile 匹配的 UAR（CVE-2026-143204）链、一条按内核版本匹配的 dirtyfrag
+安装链、一个共享的用户态层，以及负责打包预构建 payload 的管理端 App。
 
 ## 概览
 
-- **目标机型**：Galaxy S22（`s22`）、Galaxy S26（`s26`）、Galaxy Z Fold8
-  （`zf8`），覆盖 Snapdragon 与 Exynos 平台。
+- **目标机型**：Galaxy S22（`s22`）、Galaxy S25 Ultra（`s9380`，UAR）、
+  Galaxy S26（`s26`）、Galaxy Z Fold8（`zf8`），覆盖 Snapdragon 与 Exynos
+  平台。
 - **安装路径**：
+  - **UAR（CVE-2026-143204）**：按完整内核 release 精确匹配的 TCP OOO
+    queue UAF 链。SM-S9380 不写已提交的 cred，并经伪造的 UMH work item
+    late-load KernelSU。
   - **dirtyfrag（推荐，更快）**：单次运行即完成——经由 xfrm-ESP 页缓存
     4 字节写（CVE-2026-43284）部署 KernelSU 内核模块并直接 late-load，无需
     赢下竞争。
@@ -67,6 +72,13 @@ App 按设备内核选择对应模块。随包支持的 KMI：
 | android16-6.12 | 已测试   |                                 |
 | android17-6.18 | 未测试   |                                 |
 
+### UAR 链（按精确内核 profile 匹配）
+
+UAR 按完整 `uname -r` release 匹配，未知内核一律 fail-closed。内置的
+SM-S9380 `S9380ZCSDCZH1` profile 已通过 UMH root 路径真机验证；SM-S948U1
+`S948USQU6ZZKU` profile 仍为静态定标。profile 格式、验证范围、耗时与安全
+边界见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
+
 ## 仓库结构
 
 ```
@@ -78,8 +90,10 @@ exploit/
                                  利用链骨架
   src/chains/pselect/            pselect 写链 + attr 载体 + UMH root 阶段
   src/chains/iosubmit/           io_submit 写链（zf8、One UI 9 的 s26）
+  src/chains/uar/                CVE-2026-143204 链、profile 引擎、decoy
+                                 OOO 安全层与 UMH root 阶段
   src/chains/dirtyfrag/          xfrm-ESP 页缓存存储安装链 + LKM 装载器
-  src/series/s22|s26|zf8/        各系列的入口、参数表与汇编
+  src/series/s22|s26|zf8|s9380/  各系列的入口、参数表与汇编
 ```
 
 ## 构建
@@ -107,7 +121,7 @@ Gradle 任务 `:app:verifyPayloads` 会在构建时校验 payload 集合：每�
 ```bash
 cd exploit
 make            # 全量：各系列 + dirtyfrag payload
-make s26        # 或单个目标：s26 / s22 / zf8 / dirtyfrag
+make s26        # 或单个目标：s26 / s22 / zf8 / s9380 / dirtyfrag
 ```
 
 ### dirtyfrag 内核模块
@@ -147,16 +161,28 @@ payload 读取少量由 App 经 ADB 注入的 `GHOSTSAM_*` 环境变量（例如
 ## UAR 提权通道（CVE-2026-143204）
 
 fork 新增的第三条 payload 方案：在设置中把 Root 方式选为 **UAR**（环境变量
-`GHOSTSAM_CHAIN=uar`）。它按 `uname -r` 整串精确匹配内核 profile，走公开的
-6.12 UAR（TCP OOO-queue UAF）链并复用 GhostSam 的 `su_daemon` / `ksud`
-late-load 流程。当前内置两个 profile：SM-S948U1 `S948USQU6ZZKU`（6.12.69
-p964381c，s26）与 **SM-S9380 `S9380ZCSDCZH1`**（6.6.98 p5a696e2，新增
-s9380 / S25 Ultra 系列，仅支持 UAR 方案）；其他固件/机型没有匹配 profile
-时 fail-closed 返回 unsupported（s22 5.10 暂未接入）。它仍走同一 KernelSU
-校验路径。
+`GHOSTSAM_CHAIN=uar`）。它按 `uname -r` 整串精确匹配内核 profile，并复用
+GhostSam 的 `su_daemon` / `ksud` late-load 流程。当前内置两个 profile：
 
-> 这是实验性通道：profile 静态定标但尚未真机验证，Samsung KDP/cred_jar_ro 与
-> panic 风险见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)（含 profile 生成方法）。
+- **SM-S9380 `S9380ZCSDCZH1`**（6.6.98 p5a696e2，s9380 / S25 Ultra，仅支持
+  UAR）——已真机验证。`umh-61821` 链用 Stage A 完成 UAR reclaim，Stage B
+  写 `selinux_state.permissive`，Stage C 经
+  `sock_wfree -> ... -> call_usermodehelper_exec_work` 启动 UMH root。它不写
+  已提交的 cred，避免三星 KDP 的 `cred_jar_ro` panic 路径。
+- SM-S948U1 `S948USQU6ZZKU`（6.12.69 p964381c，s26）——仅静态定标，尚未
+  真机验证。
+
+`umh-61821` 路径已移植上游确定性 decoy OOO 安全层，并使用 profile 选择的快速
+时序。SM-S9380 上 7 个干净 boot 的 standalone 测试得到 5 次 `root_proof`
+成功、2 次 root-gate 安全退出、0 次意外重启；最快一次为 7.39 秒。无 decoy
+版本曾以 3.25 秒成功，但后续 reclaim miss 会 panic，因此目前不把 3 秒作为
+稳定承诺。UAR 当前只启用默认 KernelSU late-load；KernelSU-Next、SukiSU 与
+MapleSU 在各自完成干净 boot 的 UAR 验证前保持门控关闭。
+
+没有匹配 profile 的其他固件/机型 fail-closed 返回 unsupported（s22 5.10 暂未
+接入）。系统更新会改变 release/BTF/kallsyms 布局，必须重新生成并验证 profile；
+profile 生成、安全边界与当前验证记录见
+[docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
 
 ## 与 DFRoot 的关系
 

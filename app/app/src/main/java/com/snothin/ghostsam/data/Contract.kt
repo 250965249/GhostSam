@@ -43,6 +43,12 @@ object Contract {
 
     const val LEGACY_ENV_NO_KSU = "GHOSTLOCK_NO_KSU"
 
+    /** Manager package selected by `KsudVariant`, consumed by the native late-load handoff. */
+    const val ENV_KSU_PACKAGE = "GHOSTSAM_KSU_PACKAGE"
+
+    /** Kernel/userspace family consumed by the native late-load handoff. */
+    const val ENV_KSU_VARIANT = "GHOSTSAM_KSU_VARIANT"
+
     /** Chain selector read by the native payload; only set for the UAR scheme. */
     const val ENV_CHAIN = "GHOSTSAM_CHAIN"
 
@@ -54,6 +60,7 @@ object Contract {
         PRELOAD,
         PRELOAD_S22,
         KSUD,
+        KSUD_STAGE,
         ROOT_HELPER,
         LINES_CONF,
         LEGACY_LINES_CONF,

@@ -1,7 +1,8 @@
 # UAR 提权通道（CVE-2026-143204）
 
-> 状态：**实验性 / 静态定标**。代码与配置已完成交叉编译并通过 profile 单元测试，
-> 但尚未在真机上完成端到端验证（见「限制与风险」）。
+> 状态：**SM-S9380 UMH 路径已真机验证；SM-S948U1 仍为静态定标**。SM-S9380
+> 已完成 7 个干净 boot 的 `root_proof` / 安全退出验证，当前不承诺 3 秒级
+> 稳定耗时（见「验证记录」与「限制与风险」）。
 
 ## 1. 通道概述
 
@@ -35,13 +36,28 @@ UAR 链**按 `uname -r` 整串精确匹配**内核 profile（不是按机型或 
 | 文件 | 机型 / 固件 | 内核 release | `verified` |
 | --- | --- | --- | --- |
 | `exploit/profiles/uar/s26/s948u1-s948usqu6zzku-6.12.69.json` | SM-S948U1（S26 Ultra）· `S948USQU6ZZKU`（One UI 9.5 beta） | `6.12.69-android16-6-p964381c-abogkiS948USQU6ZZKU-4k` | `0` |
-| `exploit/profiles/uar/s9380/s9380-zh1-6.6.98.json` | SM-S9380（S25 Ultra）· `S9380ZCSDCZH1`（One UI 8.5） | `6.6.98-android15-8-p5a696e2-abogkiS9380ZCSDCZH1-4k` | `0` |
+| `exploit/profiles/uar/s9380/s9380-zh1-6.6.98.json` | SM-S9380（S25 Ultra）· `S9380ZCSDCZH1`（One UI 8.5） | `6.6.98-android15-8-p5a696e2-abogkiS9380ZCSDCZH1-4k` | `1` |
 
 每个 profile 均由对应 build 的真实 `boot.img` 解出的 kernel：BTF 取结构偏移，
-kallsyms 取符号；`verified=0` 表示仅静态定标、未真机验证。s9380 的 6.6.98
-kernel 结构偏移与 6.12 不同（例如 `tcp_sock.out_of_order_queue` 0x858、
-`sk_omem_alloc` 0x148、`sk_buff_fclones` skb2 0xf0 / fclone_ref 0x1e0），
-全部由 profile 携带，链逻辑不含硬编码结构偏移。
+kallsyms 取符号；`verified=1` 只表示该精确 release 已完成对应链路的真机验证。
+s9380 的 6.6.98 kernel 结构偏移与 6.12 不同（例如
+`tcp_sock.out_of_order_queue` 0x858、`sk_omem_alloc` 0x148、
+`sk_buff_fclones` skb2 0xf0 / fclone_ref 0x1e0），全部由 profile 携带，
+链逻辑不含硬编码结构偏移。
+
+SM-S9380 当前使用 `umh-61821`：
+
+1. Stage A 用 `vmsplice(SPLICE_F_GIFT)` 建立 UAR reclaim，并获得 KASLR 泄露；
+2. Stage B 只写 `selinux_state.permissive`；
+3. Stage C 将
+   `sock_wfree -> sock_def_wakeup -> aio_poll_wake -> queue_work_on ->
+   call_usermodehelper_exec_work -> kernel_execve` 接到伪造 work 上，以 init
+   凭据启动 root helper。
+
+这条路径不写已提交的 `cred`，因此不会触发三星 KDP 对 `cred_jar_ro` 的写保护
+panic；它沿用 `su_daemon`，并只启用已验证的默认 KernelSU late-load。UAR 的
+KernelSU-Next / SukiSU / MapleSU variant 仍由 `KSU_UAR_ALLOW_* = 0`
+fail-closed 门控，完成各自真机矩阵前不会进入加载流程。
 
 > 其他 S26 / S26+ / S26 Ultra / Z Fold8 固件、其他 S25 Ultra 固件（如
 > `S9380ZCSDCZI1`）以及 S22 全系，在补齐对应内核镜像并生成 profile 之前都会
@@ -67,7 +83,9 @@ python3 tools/uar_profiles_to_c.py --check     # CI / 提交前校验是否过�
 # 重建 payload 并更新 App 资产
 cd exploit && make s26 zf8 s9380
 cp build/s26/bin/preload.so ../app/app/src/main/assets/payloads/s26/preload.so
+cp build/s26/embed/su_daemon_aarch64_pie ../app/app/src/main/assets/payloads/s26/su_daemon
 cp build/zf8/bin/preload.so ../app/app/src/main/assets/payloads/zf8/preload.so
+cp build/zf8/bin/su_daemon ../app/app/src/main/assets/payloads/zf8/su_daemon
 cp build/s9380/bin/preload.so ../app/app/src/main/assets/payloads/s9380/preload.so
 cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 ```
@@ -76,6 +94,34 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 中查 `anon_pipe_buf_ops`、`sock_ofree`、`selinux_state` 等符号（缺失或地址越界
 直接拒绝生成）。默认 `verified=0`；只有真机跑通后才建议手工改为 `1`（该字段目
 前仅用于日志展示）。
+
+精确固件若已完成真机 Stage A 时序验证，可用
+`--fast-stage-a-map 0 --fast-stage-a-spec 0 --fast-stage-a-attempts 16` 把两组
+命中配置交替作为优先尝试；S9380 当前 `spec=0/1` 分别对应
+`payload=32768 / delay=24 / storm=40` 与 `payload=32768 / delay=32 / storm=64`，
+16 次失败后安全退出并要求重启，不再进入长时间通用扫描。三个字段省略时默认均
+为 `0`，即关闭快速路径。Stage B/C 还可通过 `--fast-stage-b-spec`、
+`--fast-stage-c-spec`、`--fast-write-attempts` 优先尝试已验证的写时序；S9380
+当前使用 `0 / 0 / 8`，Stage C 只允许 `lead=0` 候选。
+
+Stage B/C 已移植上游确定性 decoy 安全层：purge 前用合法单节点 OOO skb 填满剩余
+fclone 槽，miss 时由 decoy 承受 purge，再按 enforce 副作用 / daemon socket 判定
+`SAFE_MISS`，把危险描述符转交 keeper 并重试。危险 fd 的多份描述符分摊到 3 个
+keeper，适配 S9380 `RLIMIT_NOFILE=32768`。
+
+### 验证记录
+
+快速字段与 decoy 已在 S9380 完成 7 个干净 boot 验证：5 次 `root_proof` 成功、
+2 次在 root-gate 未命中时安全退出、0 次意外重启。8 线程并行准备 6144 对 decoy
+将单次准备从约 3 秒降到约 0.85 秒；最快一次完整 UAR `root_proof` 为 7.39 秒。
+此前无 decoy 版本曾以 3.25 秒成功一次，但后续随机 miss 会 panic/重启，因此
+不能把 3 秒级结果作为稳定承诺。
+
+这 7 个 boot 覆盖 serial 与并行 decoy 演进版本；最终 8 线程版本目前只完成了
+1 个干净 boot（7.39 秒成功），仍需继续做多 boot 复验。安全层证明的范围是：
+6144 条 decoy L/B 全部入树后的 hazardous purge 未重启，以及 root-gate 未命中
+时干净退出；`SAFE_MISS` 真正由 decoy 吸收后自动重试成功的分支尚未在真机上
+直接观测。`DECOY_PAIRS=2048` 只成功过一次，默认值保持 6144。
 
 ## 3. 运行方式
 
@@ -89,12 +135,14 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
      匹配内置 `uar_builtin_profiles[]`；
    - 校验 profile（format/CVE/arch/page size/slide 窗口/必要符号/结构几何），
      再做同一 boot 防重入 `boot_claim()`；无匹配 profile → 返回 2；
-   - UAR 触发 → pipe `anon_pipe_buf_ops` KASLR 泄露 → binder `binder_proc`
-     cred 泄露 → `sock_ofree` 32 位减法写原语：selinux permissive →（可选）
-     cred 字段原地修改与 `/proc/self/status` 回读校验；
+   - UAR 触发 → Stage A reclaim/KASLR 泄露 → Stage B 只写
+     `selinux_state.permissive` → Stage C 经伪造 work 调用
+     `call_usermodehelper_exec_work`，不写已提交的 cred；
+   - decoy 在 hazardous purge 前接管 reclaim miss，Stage B/C 通过副作用或
+     daemon socket 区分真命中与 `SAFE_MISS`；危险描述符转交 keeper 后重试；
    - 成功进入 root 后：fork/exec `/data/local/tmp/cve-2026-43499-root --daemon`
-     （`ALLOW_SHELL=1`，no-ksu 时跳过 ksud），`ksu_stage_load()` +
-     `umh_request_ksu()` 完成 KernelSU late-load；输出与既有链一致的三行收尾。
+     （`ALLOW_SHELL=1`，no-ksu 时跳过 ksud），只允许默认 KernelSU 的
+     `ksu_stage_load()` + `umh_request_ksu()` 完成 late-load。
 
 ### 返回码
 
@@ -107,23 +155,25 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 
 ## 4. 限制与风险（务必阅读）
 
-- **未真机验证**：本通道的 6.12 链只在 vivo PD2618（6.12.58）与 OnePlus 16
-  （6.18.21）上有公开成功记录；`S948USQU6ZZKU` 的 profile 来自真实内核镜像的
-  静态定标，但 Samsung 的 KDP / RKP / DEFEX 配置与 vivo 不同。
-- **Samsung KDP / `cred_jar_ro`**：提交后的 cred 可能位于 EL2 保护的只读
-  `cred_jar_ro`，链中原地修改 `cred->uid/euid/cap_*` 的步骤可能失败（或被
-  VERIFY_FAIL 捕获后退出）；这是当前 v1 最大的未验证风险。GhostSam 既有
-  s26/zf8 链通过 UMH `work_struct` 伪造绕过 cred 修改，后续版本应把 UAR 的
-  任意写原语接到同一终局。
-- **OOB / UAF 原语的固有风险**：`CONFIG_PANIC_ON_OOPS=y`；一次失败的 reclaim
-  可能导致 panic/重启。链已实现同 boot 防重入与失败即返回，但写入前没有
-  kprobe 校验器（vivo 专属路径已移除），失败仍可能造成内核 oops。
+- **验证范围**：SM-S9380 `S9380ZCSDCZH1` 的 `root_proof`、安全退出和 KDP
+  绕过已真机验证；SM-S948U1 `S948USQU6ZZKU`（6.12）仍只有真实内核镜像的静态
+  定标。最终 8 线程 decoy 只完成 1 个干净 boot，仍需多 boot 复验。
+- **不是 3 秒级承诺**：无 decoy 的 3.25 秒结果伴随随机 miss 后 panic；当前
+  已验证最快值是 7.39 秒。优化必须保留 decoy 安全层，不能以稳定性换速度。
+- **OOB / UAF 与 decoy 边界**：`CONFIG_PANIC_ON_OOPS=y`。decoy 已覆盖已知的
+  hazardous purge miss 路径，并完成 7 boot / 0 意外重启验证，但
+  `SAFE_MISS` 自动重试成功仍未直接观测，不能视为对任意内核异常的安全保证。
+- **KDP / 凭据**：当前 `umh-61821` 不写已提交 cred，绕开了 `cred_jar_ro`
+  写保护；旧的原地 cred 写入链不得用于三星 KDP 内核，只能作为其他 profile
+  的 legacy 路径。
 - 需要至少 4 个可用 CPU；SELinux permissive 会话存在 Knox watchdog 风险（与
   既有 no-ksu 模式相同，成功后由 KernelSU 恢复 enforcing）。
+- **系统更新**：`uname -r`、BTF 结构布局、kallsyms 地址和 slide 窗口任一变化
+  都不能复用旧 profile，必须从新内核重新生成、重新填入快速时序并完成真机
+  验证；未匹配的新内核会 fail-closed。
+- **KSud variant**：UAR 目前只开放默认 KernelSU late-load；
+  KernelSU-Next、SukiSU、MapleSU 的门控保持关闭。
 - s22（5.10）未接入；其他机型/固件需要先补对应内核的 profile。
-- s9380（6.6.98）的链逻辑复用同一 UAR 源码，由 profile 提供 6.6 布局
-  （`out_of_order_queue` 等）；同样未真机验证，KDP/cred_jar_ro 风险相同。它的
-  机型条目标记 `experimental=true`，且仅支持 UAR 方案。
 
 ## 5. 许可
 

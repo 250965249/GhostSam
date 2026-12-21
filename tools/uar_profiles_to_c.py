@@ -98,6 +98,12 @@ PROFILE_STRUCT_FIELDS = [
     ("sub_envp_off", "u32"),
     ("sub_wait_off", "u32"),
     ("completion_task_list_off", "u32"),
+    ("fast_stage_a_map", "u32"),
+    ("fast_stage_a_spec", "u32"),
+    ("fast_stage_a_attempts", "u32"),
+    ("fast_stage_b_spec", "u32"),
+    ("fast_stage_c_spec", "u32"),
+    ("fast_write_attempts", "u32"),
 ]
 
 # Matches the char[] field sizes in struct cve143204_profile (including NUL).

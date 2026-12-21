@@ -2,19 +2,24 @@
 
 **English** | [中文](README.zh.md)
 
-Kernel privilege-escalation toolkit for Samsung Galaxy S22 / S26 / Z Fold8
-devices (Android 12 and up, kernels 5.10-6.18), with an Android manager app
-that drives the whole flow over ADB.
+Kernel privilege-escalation toolkit for Samsung Galaxy S22 / S25 Ultra / S26
+/ Z Fold8 devices (Android 12 and up, kernels 5.10-6.18), with an Android
+manager app that drives the whole flow over ADB.
 
 The tree ships three device-specific Ghostlock exploit chains (race-based),
-a dirtyfrag install chain (matched by KMI), a shared userspace layer, and
-the app that packages the prebuilt payloads.
+a UAR (CVE-2026-143204) chain matched by exact kernel profile, a dirtyfrag
+install chain (matched by KMI), a shared userspace layer, and the app that
+packages the prebuilt payloads.
 
 ## Overview
 
-- **Target devices**: Galaxy S22 (`s22`), Galaxy S26 (`s26`) and Galaxy
-  Z Fold8 (`zf8`), on Snapdragon and Exynos SoCs.
+- **Target devices**: Galaxy S22 (`s22`), Galaxy S25 Ultra (`s9380`, UAR),
+  Galaxy S26 (`s26`) and Galaxy Z Fold8 (`zf8`), on Snapdragon and Exynos
+  SoCs.
 - **Install paths**:
+  - **UAR (CVE-2026-143204)**: an exact-kernel-profile TCP out-of-order
+    queue UAF chain. On SM-S9380 it reaches root without modifying a
+    committed cred, then late-loads KernelSU through a forged UMH work item.
   - **dirtyfrag (recommended, faster)**: a single run deploys the KernelSU
     kernel module (page-cache 4-byte store via xfrm-ESP, CVE-2026-43284)
     and late-loads it directly; there is no race to win.
@@ -76,6 +81,14 @@ Shipped KMIs:
 | android16-6.12 | Tested   |                                             |
 | android17-6.18 | Untested |                                             |
 
+### UAR chain (matched by exact kernel profile)
+
+UAR matches the complete `uname -r` release string and fails closed on an
+unknown kernel. The bundled SM-S9380 `S9380ZCSDCZH1` profile is device-verified
+for the UMH root path; the SM-S948U1 `S948USQU6ZZKU` profile remains statically
+calibrated. See [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md) for the profile
+format, verification scope, timings and safety notes.
+
 ## Repository layout
 
 ```
@@ -87,9 +100,11 @@ exploit/
                                  su_daemon, boot log, chain skeleton
   src/chains/pselect/            pselect write chain + attr carrier + UMH root
   src/chains/iosubmit/           io_submit write chain (zf8, s26 on One UI 9)
+  src/chains/uar/                CVE-2026-143204 chain, profile engine, decoy
+                                 OOO safety layer and UMH root stages
   src/chains/dirtyfrag/          xfrm-ESP page-cache store installer + LKM
                                  loader
-  src/series/s22|s26|zf8/        per-series entry points, parameter tables,
+  src/series/s22|s26|zf8|s9380/  per-series entry points, parameter tables,
                                  and assembly
 ```
 
@@ -120,7 +135,7 @@ artifacts land under `exploit/build/`:
 ```bash
 cd exploit
 make            # all series + dirtyfrag payloads
-make s26        # or a single target: s26 / s22 / zf8 / dirtyfrag
+make s26        # or a single target: s26 / s22 / zf8 / s9380 / dirtyfrag
 ```
 
 ### Dirtyfrag kernel module
@@ -163,16 +178,31 @@ safe subset.
 
 A third payload scheme added by the fork: choose **UAR** as the root method in
 Settings (env `GHOSTSAM_CHAIN=uar`). It matches a kernel profile on the exact
-`uname -r` string, runs the public UAR (TCP OOO-queue UAF) chain and reuses
-GhostSam's `su_daemon` / `ksud` late-load flow. Two profiles are bundled:
-SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c, s26) and **SM-S9380
-`S9380ZCSDCZH1`** (6.6.98 p5a696e2, new s9380 / S25 Ultra series, UAR-only);
-other firmware/models without a matching profile fail closed as unsupported
-(s22/5.10 is not wired yet). It uses the same KernelSU verification path.
+`uname -r` string and reuses GhostSam's `su_daemon` / `ksud` late-load flow.
+Two profiles are bundled:
 
-> Experimental: the profile is statically calibrated but not device-verified,
-> and the Samsung KDP/cred_jar_ro and panic risks are described in
-> [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md), together with profile generation.
+- **SM-S9380 `S9380ZCSDCZH1`** (6.6.98 p5a696e2, s9380 / S25 Ultra,
+  UAR-only) — device-verified. Its `umh-61821` chain uses Stage A for the UAR
+  reclaim, Stage B for `selinux_state.permissive`, and Stage C for a
+  `sock_wfree -> ... -> call_usermodehelper_exec_work` UMH root. It does not
+  write a committed cred, avoiding Samsung KDP's `cred_jar_ro` panic path.
+- SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c, s26) — statically calibrated,
+  not yet device-verified.
+
+The `umh-61821` path includes the upstream deterministic decoy OOO safety layer
+and profile-selected fast timings. On SM-S9380, 7 clean-boot standalone runs
+produced 5 `root_proof` successes, 2 root-gate safe exits and 0 accidental
+reboots; the fastest verified run completed in 7.39 seconds. A faster 3.25
+second run without decoy was not stable because a reclaim miss could panic, so
+3 seconds is not yet a supported promise. UAR currently uses the default
+KernelSU late-load path; KernelSU-Next, SukiSU and MapleSU remain gated off
+until they complete their own clean-boot UAR verification.
+
+Other firmware/models without a matching profile fail closed as unsupported
+(s22/5.10 is not wired yet). A system update changes the release/BTF/kallsyms
+layout and therefore needs a newly generated and verified profile; see
+[docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md) for profile generation, safety
+limits and the current verification record.
 
 ## Relationship to DFRoot
 

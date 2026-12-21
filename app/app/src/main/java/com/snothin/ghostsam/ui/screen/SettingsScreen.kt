@@ -340,6 +340,7 @@ private fun LazyListScope.SchemeBlock(
     standaloneRoute: Boolean,
 ) {
     val context = state.context
+    val variantSwitchable = SettingsPrefs.supportsKsudVariant(context)
     item { SectionLabel(stringResource(R.string.section_scheme)) }
     item {
         top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth()) {
@@ -407,7 +408,7 @@ private fun LazyListScope.SchemeBlock(
                 title = stringResource(R.string.settings_ksud_variant),
                 summary = stringResource(
                     when {
-                        !standaloneRoute -> R.string.settings_ksud_variant_locked
+                        !variantSwitchable -> R.string.settings_ksud_variant_locked
                         state.kernelActivated -> R.string.settings_ksud_variant_active
                         else -> R.string.settings_ksud_variant_summary
                     },
@@ -429,7 +430,7 @@ private fun LazyListScope.SchemeBlock(
                         tint = MiuixTheme.colorScheme.onBackground,
                     )
                 },
-                selectedIndex = (if (standaloneRoute) state.ksudVariant else KsudVariant.Default)
+                selectedIndex = (if (variantSwitchable) state.ksudVariant else KsudVariant.Default)
                     .ordinal.coerceIn(0, KsudVariant.entries.size - 1),
                 onSelectedIndexChange = { index ->
                     when {
@@ -448,7 +449,7 @@ private fun LazyListScope.SchemeBlock(
                         }
                     }
                 },
-                enabled = standaloneRoute && !state.kernelActivated,
+                enabled = variantSwitchable && !state.kernelActivated,
             )
             Text(
                 text = stringResource(
