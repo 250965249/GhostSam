@@ -45,9 +45,9 @@ target_compile_definitions(gsuar PRIVATE
     LOG_HAS_DEBUG=0)
 target_compile_options(gsuar PRIVATE
     -O2 -g0 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
-    -Wno-unused-function)
-target_link_options(gsuar PRIVATE -Wl,-z,max-page-size=16384)
-target_link_libraries(gsuar log pthread)
+    -Wno-unused-function -pthread)
+target_link_options(gsuar PRIVATE -pthread -Wl,-z,max-page-size=16384)
+target_link_libraries(gsuar log)
 set_target_properties(gsuar PROPERTIES
     OUTPUT_NAME "gsuar"
     PREFIX "lib"

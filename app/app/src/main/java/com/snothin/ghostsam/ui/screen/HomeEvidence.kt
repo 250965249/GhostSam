@@ -98,7 +98,7 @@ internal class HomeEvidence internal constructor(
             if (localUar) {
                 val token = ExploitPrefs.currentBootToken()
                 val state = withContext(Dispatchers.IO) { BootStateFile.read(context) }
-                if (state?.bootId == token && state.status == "0") {
+                if (state?.bootId == token && state?.status == "0") {
                     ksuActive = true
                     val noksu = state.mode == "noksu" &&
                         !ExploitPrefs.isKsudUpgraded(context)
@@ -163,7 +163,7 @@ internal class HomeEvidence internal constructor(
                 if (!localUar) return@withContext false
                 val token = ExploitPrefs.currentBootToken()
                 val state = BootStateFile.read(context)
-                state?.bootId == token && state.status == "0" && state.mode != "noksu"
+                state?.bootId == token && state?.status == "0" && state?.mode != "noksu"
             }
             if (moduleReady) {
                 suAvailable = true

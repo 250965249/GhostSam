@@ -239,7 +239,7 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("LOG_MODE_NOKSU", bootclaim)
         self.assertIn("backend.kind == ExecutionMode.Local && boot.succeeded()", root_verifier)
         self.assertIn("pollUntilActive(channelConnected, localUar)", home_evidence)
-        self.assertIn("state.status == \"0\"", home_evidence)
+        self.assertIn("state?.status == \"0\"", home_evidence)
         self.assertIn("captureDelta", stdout_drain)
         self.assertIn("takeDelta()", view_model)
         self.assertIn("useLocalUar = scheme == PayloadScheme.Uar && profileId == null", view_model)
