@@ -165,11 +165,29 @@ class ProfileSchemaTests(unittest.TestCase):
         with self.assertRaises(up.ProfileError):
             up.validate_profile(bad)
 
-        bad = _synthetic_profile()
-        bad["fast_stage_b_spec"] = 2
+        s9380_profile = (
+            REPO / "exploit" / "profiles" / "uar" / "s9380"
+            / "s9380-fdzl4-6.6.127.json"
+        )
+        base = json.loads(s9380_profile.read_text(encoding="utf-8"))
+
+        bad = dict(base)
+        bad["fast_stage_b_spec"] = 6
         bad["fast_write_attempts"] = 1
         with self.assertRaises(up.ProfileError):
             up.validate_profile(bad)
+
+        bad = dict(base)
+        bad["fast_stage_c_spec"] = 4
+        bad["fast_write_attempts"] = 1
+        with self.assertRaises(up.ProfileError):
+            up.validate_profile(bad)
+
+        ok = dict(base)
+        ok["fast_stage_b_spec"] = 5
+        ok["fast_stage_c_spec"] = 3
+        ok["fast_write_attempts"] = 1
+        up.validate_profile(ok)
 
         bad = _synthetic_profile()
         bad["cve"] = "CVE-0000-0000"

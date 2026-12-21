@@ -195,7 +195,7 @@ Three profiles are bundled:
   the same BTF structure geometry as 6.6.98, with updated symbol addresses.
   Standalone no-KSU root completed in `6.84s`; the App-UID Local UAR path
   loaded KernelSU `32843 / UAPI 7` and restored SELinux to enforcing in
-  `12.4s`.
+  `12.4s`; a separate native UAR run loaded SukiSU-Nova driver `35198 / UAPI 7`.
 - SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c, s26) — statically calibrated,
   not yet device-verified.
 
@@ -210,9 +210,9 @@ produced 5 `root_proof` successes, 2 root-gate safe exits and 0 accidental
 reboots; the fastest verified run completed in 7.39 seconds. A faster 3.25
 second run without decoy was not stable because a reclaim miss could panic, so
 3 seconds is not yet a supported promise. UAR exposes KernelSU, KernelSU-Next,
-and SukiSU-Nova for late-load; KernelSU-Next and SukiSU-Nova are open for
-user-side device testing and are not yet claimed device-verified. MapleSU
-remains gated off.
+and SukiSU-Nova for late-load. SukiSU-Nova completed a real One UI 9 UAR
+late-load with driver `35198 / UAPI 7`; KernelSU-Next remains open for
+user-side device testing. MapleSU remains gated off.
 
 For UAR the app stages the root helper, `ksud`, and boot-state file in private
 app storage, then executes `libgsuar.so` directly from `nativeLibraryDir`.
@@ -220,12 +220,16 @@ Fast Stage A runs up to 32 attempts and falls through to the generic scan on a
 miss (`FAST_STAGE_A_MISS`). On S9380 the app cpuset permits `r0` (0/1/2/3);
 the `u` mapping stays at the end of the table so `fast_stage_a_map=0` remains
 `r0`; when `/proc/slabinfo` is unreadable, Stage B uses persistent blind
-predrain and spare top-up pools. A clean-boot App-UID regression on One UI 8.5
+predrain and spare top-up pools (1024 objects per attempt, avoiding the faster
+accumulation of the former 4096 tier). A clean-boot App-UID regression on One UI 8.5
 completed with `exit 0` in `9.1s` on 2026-12-21 (standalone native run:
 `11.3s`). On One UI 9 the verified App-UID run completed with KernelSU
 late-load and enforcing SELinux in `12.4s`; the standalone no-KSU run completed
 in `6.84s`. Stage B/C now allow up to 256 safe retries, and the
-slabinfo-aware path reserves up to 2048 kmalloc-512 top-up sockets.
+fixed-candidate scheduler advances by executed slots so all candidates remain
+reachable after skipped `preferred` turns. All Stage C paths force `lead=0`,
+and the write pools include `32768/50/q1000/storm80`. The slabinfo-aware path
+reserves up to 2048 kmalloc-512 top-up sockets.
 A 2026-12-21 App-UID fast-path prototype overlapped more preparation work,
 but random Stage B/C retries pushed the run to `15.2s`; it was not merged.
 The shipped path keeps the deterministic decoy safety layer, and a

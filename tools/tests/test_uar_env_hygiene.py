@@ -202,6 +202,14 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("#define WRITE_SPARE_TARGET     2048U", source)
         self.assertEqual(source.count("trial < MAX_WRITE_TRIALS"), 2)
         self.assertIn("spare_target = WRITE_SPARE_TARGET;", stage_b)
+        self.assertIn("#define BLIND_TOPOUT_DEFAULT   1024U", stage_b)
+        self.assertIn(
+            "{ 32768, 50,     0, 1000, 0, 0, 0, 0, 80 },",
+            stage_b,
+        )
+        self.assertIn("preferred && preferred->lead_ns == 0U", source)
+        self.assertIn("timing.lead_ns = 0U;", source)
+        self.assertEqual(source.count("fixed_attempt -= fixed_attempt / 4U;"), 2)
 
     def test_app_hosted_uar_runs_without_adb(self):
         backend = (

@@ -1100,8 +1100,8 @@ def validate_profile(profile: dict) -> None:
         if (chain != "umh-61821" or
                 vals["fast_write_attempts"] == 0 or
                 vals["fast_write_attempts"] > 32 or
-                vals["fast_stage_b_spec"] >= 2 or
-                vals["fast_stage_c_spec"] >= 1):
+                vals["fast_stage_b_spec"] >= 6 or
+                vals["fast_stage_c_spec"] >= 4):
             raise ProfileError("bad fast write tuning")
 
 

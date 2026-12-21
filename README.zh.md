@@ -194,17 +194,20 @@ SM-S9380 的 `umh-61821` 链用 Stage A 完成 UAR reclaim，Stage B 写
 成功、2 次 root-gate 安全退出、0 次意外重启；最快一次为 7.39 秒。无 decoy
 版本曾以 3.25 秒成功，但后续 reclaim miss 会 panic，因此目前不把 3 秒作为
 稳定承诺。UAR 已开放 KernelSU、KernelSU-Next、SukiSU-Nova 的 late-load；
-其中 KernelSU-Next 和 SukiSU-Nova 面向用户侧真机测试开放，尚不作为已真机
-验证承诺；MapleSU 仍保持门控关闭。
+SukiSU-Nova 已在 One UI 9 真机以 UAR 完成 `35198 / UAPI 7` 驱动加载；
+KernelSU-Next 仍面向用户侧真机测试开放；MapleSU 保持门控关闭。
 App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进 App
 私有目录，再直接执行随 APK 提取的 `libgsuar.so`。S9380 App cpuset 允许
 `r0`（0/1/2/3），`u` 映射放在表尾，`fast_stage_a_map=0` 不会漂移；无法读取
 `/proc/slabinfo` 时 Stage B 使用 20000 个常驻 blind predrain 对象与 spare
-top-up 池。2026-12-21 的 One UI 8.5 App UID 干净 boot 回归已以 `9.1s`、
+top-up 池（每轮默认 1024，避免 4096 档快速累积到上限）。2026-12-21 的
+One UI 8.5 App UID 干净 boot 回归已以 `9.1s`、
 `exit 0` 完成，独立原生直测为 `11.3s`。One UI 9 的 App UID 验证在 `12.4s`
 内完成 KernelSU late-load 且 SELinux 保持强制模式；独立 no-KSU 直测耗时
-`6.84s`。Stage B/C 现允许最多 256 次安全重试，可读 slabinfo 的路径最多预留
-2048 个 kmalloc-512 top-up socket。
+`6.84s`。Stage B/C 现允许最多 256 次安全重试；固定候选轮转不会在跳过
+`preferred` 后漏项，Stage C 强制所有候选 `lead=0`，并加入
+`32768/50/q1000/storm80` 候选。可读 slabinfo 的路径最多预留 2048 个
+kmalloc-512 top-up socket。
 同日测试的 App UID 快速路径原型虽然重叠了更多准备流程，但 Stage B/C
 随机重试增多，最终耗时 `15.2s`，因此未合入。当前发布路径保留确定性 decoy
 安全层，暂不承诺 5 秒内完成端到端提权。

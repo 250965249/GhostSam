@@ -4,7 +4,7 @@
 > ADB runner 已接入；SM-S948U1 仍为静态定标**。SM-S9380 已完成历史 7 个干净
 > boot 及 One UI 9 的 `root_proof` / 安全退出验证，当前不承诺 5 秒级稳定耗时；
 > One UI 9 独立 no-KSU 为 6.84 秒，App 本地整链验证值为 12.4 秒。UAR 已开放
-> KernelSU-Next / SukiSU-Nova 供用户侧真机测试，
+> KernelSU-Next 供用户侧真机测试，SukiSU-Nova 已完成 One UI 9 真机 late-load，
 > MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
 
 ## 1. 通道概述
@@ -64,8 +64,9 @@ SM-S9380 当前使用 `umh-61821`：
 
 这条路径不写已提交的 `cred`，因此不会触发三星 KDP 对 `cred_jar_ro` 的写保护
 panic；它沿用 `su_daemon`。UAR 当前开放默认 KernelSU、KernelSU-Next 与
-SukiSU-Nova 的 late-load；Next / SukiSU 用于用户侧真机测试，尚未由维护者给出
-设备验证承诺。MapleSU 仍由 `KSU_UAR_ALLOW_MAPLESU = 0` fail-closed。
+SukiSU-Nova 的 late-load；SukiSU-Nova 已在 One UI 9 真机由 UAR 启动并完成
+`35198 / UAPI 7` 驱动校验，Next 仍用于用户侧真机测试。MapleSU 仍由
+`KSU_UAR_ALLOW_MAPLESU = 0` fail-closed。
 
 > 其他 S26 / S26+ / S26 Ultra / Z Fold8 固件、其他 S25 Ultra 固件（如
 > `S9380ZCSDCZI1`）以及 S22 全系，在补齐对应内核镜像并生成 profile 之前都会
@@ -111,7 +112,11 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 deadline、port slot 与 hazardous 状态保护。三个字段省略时默认均为 `0`，即关闭
 快速路径。Stage B/C 还可通过 `--fast-stage-b-spec`、
 `--fast-stage-c-spec`、`--fast-write-attempts` 优先尝试已验证的写时序；S9380
-当前使用 `0 / 0 / 24`，Stage C 只允许 `lead=0` 候选。
+当前使用 `0 / 0 / 24`。Stage B/C 的固定候选按“实际执行到的固定尝试次数”
+轮转，因此加入新候选或跳过 `preferred` 轮次后不会漏掉数组首项；S9380 的
+Stage B/C 候选池分别覆盖 6 / 4 项，包含真机命中的
+`32768 / 50 / qlag=1000 / storm=80`。Stage C 在代码路径上强制所有候选
+（包括 `preferred` 与通用回退）使用 `lead=0`，不再只依赖 profile 约定。
 
 Stage B/C 已移植上游确定性 decoy 安全层：purge 前用合法单节点 OOO skb 填满剩余
 fclone 槽，miss 时由 decoy 承受 purge，再按 enforce 副作用 / daemon socket 判定
@@ -177,6 +182,39 @@ App UID 回归同样没有重复构建 APK：在已安装 App 中热替换了由
 `libgsuar.so`，helper 与 `ksud` 使用仓库同版本资产。正式发布构建将携带同一
 profile 与 runner 源码。
 
+#### 2026-12-21 One UI 9 重启定位与稳定性复验
+
+`19:40:15` 的 SukiSU-Nova 失败日志在 Stage B `try 13` 的 `SB predrain`
+之后、`SB guards` 之前中断，尚未进入 Stage C、late-load 或 `ksud`。系统
+Dropbox 同时记录 `SYSTEM_LAST_KMSG_122_20261221_194118_KP` 与
+`Last boot reason: reboot`，因此该次重启发生在 UAR 内核写阶段，不是 SukiSU
+驱动触发。
+
+本轮保留纯 UAR 链路与确定性 decoy，并做三项收敛：
+
+- Stage C 只接受 `lead=0` 的 `preferred`，通用回退同样固定 `lead=0`；
+- 修复 `preferred` 跳过后固定候选轮转漏项的索引，并把真机命中的
+  `32768/50/q1000/storm80` 加入 Stage B/C 候选池；
+- 不可读取 `/proc/slabinfo` 时，每轮 blind top-up 默认值由 4096 降为 1024，
+  避免迅速累积到 65536 上限。
+
+2026-12-21 One UI 9 真机 A/B 结果：
+
+- `topup=4096`：一次运行在 Stage B 第 17 次、`spares_reserved=65536/65536`
+  时重启；此前 App 日志也在 `53248/65536` 后中断。
+- `topup=1024`：在清理后台进程、其余条件相同的多轮干净 boot 中取得
+  `13.35s`、`21.60s`、`27.27s` 的 forced-blind `root_proof`，另有
+  `14.31s` 标准 KernelSU 与 `18.53s` SukiSU-Nova 整链成功样本。
+- SukiSU-Nova 使用随发布包构建的 `ksud-sukisu`（35282）完成 late-load：
+  `driver version=35198`、`uapi=7`、`flags=0x5`；标准 KernelSU 为
+  `32843 / uapi=7 / flags=0x5`。
+
+UAR 仍是概率型竞态，不承诺每次 5 秒内完成或零重启。测试中可用内存不足时
+Stage A 仍会出现 `LEAK_FAIL`，极端情况下 Stage B/C 触发后仍可能重启；清理
+后台后 `MemAvailable` 从约 0.4 GB 恢复至约 5 GB，命中稳定性明显改善。App
+无法代替用户执行 `am kill-all`，上述数据用于代码 A/B，不应解释为无条件
+稳定性承诺。
+
 #### 2026-12-21 快速路径原型对照（未合入）
 
 同日另测了一版 App UID 快速路径原型：blind predrain 并行化、decoy 与
@@ -217,7 +255,7 @@ Stage B/C 重试并仍需满足同一安全边界。
      文件；S9380 App cpuset 允许 `r0`（0/1/2/3），`u` 映射放在表尾，因此
      profile 的 `fast_stage_a_map=0` 仍指向 `r0`。若当前 cpuset 使 `r0`
      无效，再按探测结果选择其他合法映射。读不到 `/proc/slabinfo` 时 Stage B
-     使用 20000 个常驻 blind predrain 对象与每轮 spare top-up；可读时按
+     使用 20000 个常驻 blind predrain 对象与每轮 1024 个 spare top-up；可读时按
      slabinfo 空闲量 predrain，并最多预留 2048 个 kmalloc-512 top-up 对象。
 
 ### 返回码
@@ -253,7 +291,8 @@ Stage B/C 重试并仍需满足同一安全边界。
   地址或 slide 窗口实际发生变化，兼容尝试无法替代重新定标，应从新内核重新
   生成 profile、快速时序并完成真机验证；跨 KMI 的新内核直接 fail-closed。
 - **KSud variant**：UAR 开放 KernelSU、KernelSU-Next、SukiSU-Nova；
-  Next / SukiSU 目前是用户自测入口，不计入维护者已验证矩阵；MapleSU 仍关闭。
+  SukiSU-Nova `35282` 的 UAR + late-load 已在 One UI 9 真机验证，Next 仍是
+  用户自测入口；MapleSU 仍关闭。
   KernelSU 的 Kbuild version code 是 `30000 + git rev-list --count HEAD`，
   auto-build 拉取新的 producer payload 后会自然漂移，因此 `su_daemon`
   改为按各变体区间校验（Default `32601..32999`、Next `33000..34999`、
