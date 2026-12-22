@@ -156,7 +156,7 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("FAKE_ENV_VARIANT", source)
         self.assertIn("FAKE_ENV_PACKAGE", source)
 
-    def test_uar_fast_stagea_passes_and_blind_topup_hard_stop(self):
+    def test_uar_fast_path_uses_ranked_blind_schedule(self):
         source = (
             REPO / "exploit/src/chains/uar/uar_umh.c"
         ).read_text(encoding="utf-8")
@@ -166,25 +166,40 @@ class UarEnvHygieneTests(unittest.TestCase):
 
         self.assertIn("#define FAST_STAGE_A_PASSES    6U", source)
         self.assertIn("#define FAST_WRITE_PASSES      3U", source)
+        self.assertIn("#define MAX_WRITE_TRIALS       64U", source)
+        self.assertEqual(source.count("trial < MAX_WRITE_TRIALS"), 2)
         self.assertIn(
             "{ 32768, 24,     0, 1000, 0, 0, 0, 0, 40 }", stage_b
         )
         self.assertEqual(
             stage_b.count("{     1, 50,     0, 2000, 0, 0, 0, 0, 80 }"),
-            1,
+            2,
         )
         self.assertIn(
-            "fast_total = g_prof.fast_stage_a_attempts * "
-            "FAST_STAGE_A_PASSES;",
-            source,
+            "g_prof.fast_stage_a_attempts * FAST_STAGE_A_PASSES", source
         )
-        self.assertIn("fast_index < fast_total", source)
-        self.assertIn("&slide, &map_stats[fast_map], &winning_cfg", source)
-        self.assertEqual(source.count("fast_trial < fast_write_total"), 2)
-        self.assertNotIn(
-            "fast_trial < g_prof.fast_write_attempts", source
+        self.assertIn("fast_index < fast_attempts", source)
+        self.assertIn("&slide, NULL, &winning_cfg", source)
+        self.assertEqual(
+            source.count("fast_index < fast_write_total"), 2
         )
+        self.assertEqual(source.count("bool blind_fast = g_blind_drain_ready;"), 2)
+        self.assertIn("if (!blind_fast && trial == 0U && preferred)", source)
+        self.assertIn(
+            "if (!blind_fast && trial == 0U && safe_preferred)", source
+        )
+        self.assertNotIn("fast_trial % 4U", source)
+        self.assertNotIn("fixed_attempt", source)
+        self.assertIn(
+            "{ 32768, 50,     0, 1000, 0, 0, 0, 0, 80 }", stage_b
+        )
+        self.assertIn(
+            "{ 65000, 28,     0, 2000, 0, 0, 0, 0, 40 }", stage_b
+        )
+        self.assertIn("#define BLIND_TOPOUT_DEFAULT   1024U", stage_b)
+        self.assertIn("#define BLIND_SPARES_MAX       131072U", stage_b)
         self.assertIn("#define STAGE_B_RC_NO_TOPOUT   (-2)", stage_b)
+        self.assertIn("blind_topup_target", stage_b)
         self.assertIn("stage_b_blind_topup_allows", stage_b)
         self.assertIn("BLIND_TOPOUT_EXHAUSTED", stage_b)
         self.assertIn("if (spare_target > remaining)", stage_b)
@@ -400,22 +415,84 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("DECOY_ARM_L", stage_b)
         self.assertIn("DECOY_FIRE", stage_b)
         self.assertIn("DECOY_INCOMPLETE", stage_b)
+        self.assertIn("DECOY_L_CPU", decoy)
+        self.assertIn("DECOY_B_CPU", decoy)
+        self.assertIn("decoy_cpu_listed", decoy)
+        self.assertIn("decoy_arm_l(decoys, &cpus[0], 1U)", stage_b)
+        self.assertIn("decoy_fire_b(decoys, &cpus[0], 1U)", stage_b)
+        self.assertIn(
+            "if (pin_cpu(cpus[0]) != 0)\n        goto fatal;", stage_b
+        )
         self.assertIn("STAGEB_SAFE_MISS", source)
         self.assertIn("STAGEC_SAFE_MISS", source)
         self.assertIn("FAST_STAGE_A_MISS; continuing generic fallback", source)
         self.assertNotIn("FAST_STAGE_A_EXHAUSTED", source)
-        self.assertIn("#define MAX_WRITE_TRIALS       256U", source)
+        self.assertIn("#define MAX_WRITE_TRIALS       64U", source)
         self.assertIn("#define WRITE_SPARE_TARGET     2048U", source)
         self.assertEqual(source.count("trial < MAX_WRITE_TRIALS"), 2)
         self.assertIn("spare_target = WRITE_SPARE_TARGET;", stage_b)
         self.assertIn("#define BLIND_TOPOUT_DEFAULT   1024U", stage_b)
+        self.assertIn("#define BLIND_SPARES_MAX       131072U", stage_b)
         self.assertIn(
             "{ 32768, 50,     0, 1000, 0, 0, 0, 0, 80 },",
             stage_b,
         )
         self.assertIn("preferred && preferred->lead_ns == 0U", source)
         self.assertIn("timing.lead_ns = 0U;", source)
-        self.assertEqual(source.count("fixed_attempt -= fixed_attempt / 4U;"), 2)
+        self.assertNotIn("fixed_attempt", source)
+
+    def test_stage_bc_rearms_flush_guards_before_race_and_disarms_cleanly(self):
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+        source = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("#define FLUSH_GUARD_DEFAULT    16384U", stage_b)
+        self.assertIn("#define FLUSH_GUARD_MIN        512U", stage_b)
+        self.assertIn("#define FLUSH_GUARD_MAX        16384U", stage_b)
+        self.assertIn("GHOSTSAM_UAR_FLUSH_GUARDS", stage_b)
+        self.assertIn("flush_fit_count", stage_b)
+        self.assertIn("#define GUARD_BITMAP_WORDS", stage_b)
+        self.assertIn("#define SPRAY_PER_CPU          8192U", stage_b)
+        self.assertIn("FLUSH_POOL ready pairs=", stage_b)
+        self.assertIn("FLUSH_REARM pairs=", stage_b)
+        self.assertNotIn("g_uar_race_pre_go", source)
+        self.assertNotIn("g_uar_race_pre_go", stage_b)
+        self.assertNotIn("GHOSTSAM_UAR_FORCE_BLIND", stage_b)
+        once = stage_b.index("static int run_stage_b_once")
+        prepare = stage_b.index("err = flush_pool_prepare(cpus[0]);", once)
+        rearm = stage_b.index("err = flush_pool_rearm_hook();", prepare)
+        guards = stage_b.index("st->listener = make_block_listener_v4", rearm)
+        race = stage_b.index("err = run_race(", guards)
+        self.assertLess(prepare, rearm)
+        self.assertLess(rearm, guards)
+        self.assertLess(guards, race)
+        drain = stage_b.index(
+            "err = drain_range(st, 0, FIRST_DRAIN_COUNT);",
+            stage_b.index("static int run_stage_b_once"),
+        )
+        flush_disarm = stage_b.index("err = flush_pool_disarm();", drain)
+        reclaim = stage_b.index(
+            "err = reclaim_reserved_guards(st, cpus);", flush_disarm
+        )
+        self.assertLess(flush_disarm, reclaim)
+        self.assertIn(
+            "(void)flush_pool_disarm();\n    stage_b_retire_blind_pools(st);",
+            stage_b,
+        )
+        no_topout = stage_b.index("return STAGE_B_RC_NO_TOPOUT;", once)
+        self.assertIn("stage_b_cleanup_miss(st, cpus);", stage_b[
+            stage_b.rindex("if (spare_target > remaining)", once, no_topout):
+            no_topout
+        ])
+        predrain_error = stage_b.index(
+            'fprintf(stdout, "uar: [!] predrain sockets:', once
+        )
+        self.assertIn("stage_b_cleanup_miss(st, cpus);", stage_b[
+            predrain_error:stage_b.index("return -1;", predrain_error)
+        ])
 
     def test_app_hosted_uar_runs_without_adb(self):
         backend = (

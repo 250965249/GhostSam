@@ -83,7 +83,7 @@ UAR 优先精确匹配 `uname -r`；没有精确项时，会在同机型、同�
 `S9380ZCUFDZL4` profile 均已通过 UMH root 路径真机验证；SM-S948U1
 `S948USQU6ZZKU` profile 仍为静态定标。profile 格式、验证范围、
 耗时与安全边界见 [docs/UAR_CHANNEL.md](docs/UAR_CHANNEL.md)。
-UAR 的快速 Stage A 最多尝试 32 次；若仍未命中，会打印
+UAR 的快速 Stage A 执行 `32 × 6 = 192` 次；若仍未命中，会打印
 `FAST_STAGE_A_MISS` 并继续通用扫描，不再把一次快速路径 miss 当成整条链失败。
 
 ## 仓库结构
@@ -177,10 +177,10 @@ GhostSam 的 `su_daemon` / `ksud` late-load 流程。没有精确项时，可使
 - **SM-S9380 `S9380ZCSDCZH1`**（6.6.98 p5a696e2，s9380 / S25 Ultra，仅支持
   One UI 8.5）——已真机验证。
 - **SM-S9380 `S9380ZCUFDZL4`**（6.6.127 pf6bcb69，s9380 / S25 Ultra，
-  One UI 9 / Android 17）——2026-12-21 真机验证。新内核与 6.6.98 具有相同
-  BTF 结构几何，仅符号地址更新。独立 no-KSU 提权耗时 `6.84s`；App UID 的
-  Local UAR 路径加载 KernelSU `32843 / UAPI 7` 并恢复 SELinux 强制模式，
-  耗时 `12.4s`。
+  One UI 9 / Android 17）——2026-12-22 重新验证。已从提供的 AP 独立重算
+  Boot、BTF 和 kallsyms，生成的 profile 与仓库内置版本逐字节一致；连续
+  3 个干净 boot 的 App UID 路径加载 SukiSU-Nova `35198 / UAPI 7`、恢复
+  SELinux 强制模式，耗时 `30.3s / 43.8s / 48.4s`。
 - SM-S948U1 `S948USQU6ZZKU`（6.12.69 p964381c，s26）——仅静态定标，尚未
   真机验证。
 
@@ -189,43 +189,34 @@ SM-S9380 的 `umh-61821` 链用 Stage A 完成 UAR reclaim，Stage B 写
 `sock_wfree -> ... -> call_usermodehelper_exec_work` 启动 UMH root。它不写
 已提交的 cred，避免三星 KDP 的 `cred_jar_ro` panic 路径。
 
-`umh-61821` 路径已移植上游确定性 decoy OOO 安全层，并使用 profile 选择的快速
-时序。SM-S9380 上 7 个干净 boot 的 standalone 测试得到 5 次 `root_proof`
-成功、2 次 root-gate 安全退出、0 次意外重启；最快一次为 7.39 秒。无 decoy
-版本曾以 3.25 秒成功，但后续 reclaim miss 会 panic，因此目前不把 3 秒作为
-稳定承诺。UAR 已开放 KernelSU、KernelSU-Next、SukiSU-Nova 的 late-load；
-SukiSU-Nova 已在 One UI 9 真机以 UAR 完成 `35198 / UAPI 7` 驱动加载；
-KernelSU-Next 仍面向用户侧真机测试开放；MapleSU 保持门控关闭。
-App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进 App
-私有目录，再直接执行随 APK 提取的 `libgsuar.so`。S9380 App cpuset 允许
-`r0`（0/1/2/3），`u` 映射放在表尾，`fast_stage_a_map=0` 不会漂移；无法读取
-`/proc/slabinfo` 时 Stage B 使用 20000 个常驻 blind predrain 对象与 spare
-top-up 池（每轮默认 1024，避免 4096 档快速累积到上限）。2026-12-21 的
-One UI 8.5 App UID 干净 boot 回归已以 `9.1s`、
-`exit 0` 完成，独立原生直测为 `11.3s`。One UI 9 的 App UID 验证在 `12.4s`
-内完成 KernelSU late-load 且 SELinux 保持强制模式；独立 no-KSU 直测耗时
-`6.84s`。Stage B/C 现允许最多 256 次安全重试；固定候选轮转不会在跳过
-`preferred` 后漏项，Stage C 强制所有候选 `lead=0`，并加入
-`32768/50/q1000/storm80` 候选。可读 slabinfo 的路径最多预留 2048 个
-kmalloc-512 top-up socket。
-同日测试的 App UID 快速路径原型虽然重叠了更多准备流程，但 Stage B/C
-随机重试增多，最终耗时 `15.2s`，因此未合入。当前发布路径保留确定性 decoy
-安全层，暂不承诺 5 秒内完成端到端提权。
+`umh-61821` 路径包含 upstream decoy OOO 缓解机制与 profile 选择的快速时序。
+此前 App 域失败的真实原因是 16384 对 flush guard 在放行 `old.go` 前瞬时重挂，
+TCP/softirq 扰动使竞态无法形成 `rmem=0` hazardous-root gate；现在每轮在
+建立 guard、top-up 池和竞态线程之前完成 rearm。当前 S9380 配置为 16384 对
+flush guard、`4 × 8192 = 32768` txoptions spray、20000 个常驻 blind predrain、
+每轮 1024 个 blind top-up、6144 对单 focus decoy。修复后三个真实 App 域干净
+boot 均未重启或 panic。
 
-当前发布版本为
-[`auto-20261221-1253`](https://github.com/250965249/GhostSam/releases/tag/auto-20261221-1253)，
-由提交 `e36af7274dfe8ed112409dc1f6f0b540569309a5` 触发的
-[Actions run 50802455562](https://github.com/250965249/GhostSam/actions/runs/50802455562)
-全绿构建并发布。`GhostSam_20261221-1253.apk`（43212131 字节）的 SHA-256 为
-`e9d3dc7a7806ca22e0afd5835e2f030effb170540dab242bf6130301056e2179`，
-APK 内 `lib/arm64-v8a/libgsuar.so` 的 SHA-256 为
-`7af6ece1856a370938da5003302d622d9e746f56d5ce22c389e1865632112197`。
-从该 APK 解出的 runner 已在 One UI 9 真机完成 blind no-KSU 整链复验
-（`free_est=-1 / blind=1 / topup_cap=1024`）：Stage A 第 25 次命中、
-Stage B 第 14 次写入、Stage C 第 3 次触发，`root_proof owner uid=0 gid=0`；
-调用方记录退出码 `0`、端到端耗时 `16272ms`。该回归只覆盖内嵌 runner 的
-no-KSU 整链，不代表本次重新执行了完整安装 App 或管理器配对；UAR 仍是
-概率型竞态，不构成固定耗时或零重启承诺。
+UAR 已开放 KernelSU、KernelSU-Next、SukiSU-Nova 的 late-load；SukiSU-Nova
+已在 One UI 9 真机以 UAR 完成 `35198 / UAPI 7` 驱动加载，管理器显示
+`LKM / 工作中`。KernelSU-Next 仍面向用户侧真机测试开放；MapleSU 保持门控关闭。
+
+仍有一项独立边界：decoy 建连/accept 使用 500ms 超时，单 worker 超时后可能
+留下少于 6144 对，而 `decoy_prepare()` 在部分池非零时仍继续执行。当前三轮
+回归均完整建立 6144 对、未触发该路径，但不足 6144 对的严格 fail-closed 尚未实现。
+
+App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进 App
+私有目录，再直接执行随 APK 提取的 `libgsuar.so`。快速 Stage A 执行
+`32 × 6 = 192` 次；当前 Stage B/C 使用 `fast_write_attempts=32` 与 64 次总上限，
+都在已验证候选池内调度，Stage C 强制所有候选 `lead=0`。代码不再加入开机时间
+判断，也不修改 `/data/local/tmp` 权限；成功的当前配置在该目录仅留下系统
+`dalvik-cache`。
+
+最新签名 APK 由仓库的
+[GitHub Actions 自动构建工作流](https://github.com/250965249/GhostSam/actions/workflows/auto-build.yml)
+发布，可在
+[GitHub Releases](https://github.com/250965249/GhostSam/releases) 获取。
+UAR 仍是概率型竞态；三个当前样本不构成固定耗时或零重启承诺。
 
 既无精确也无兼容 profile 的其他固件/机型 fail-closed 返回 unsupported
 （s22 5.10 暂未接入）。同 KMI 系统更新可先尝试兼容回退；若偏移已经改变，

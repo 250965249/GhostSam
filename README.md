@@ -191,11 +191,11 @@ Three profiles are bundled:
 - **SM-S9380 `S9380ZCSDCZH1`** (6.6.98 p5a696e2, s9380 / S25 Ultra,
   One UI 8.5) — device-verified.
 - **SM-S9380 `S9380ZCUFDZL4`** (6.6.127 pf6bcb69, s9380 / S25 Ultra,
-  One UI 9 / Android 17) — device-verified on 2026-12-21. The new kernel has
-  the same BTF structure geometry as 6.6.98, with updated symbol addresses.
-  Standalone no-KSU root completed in `6.84s`; the App-UID Local UAR path
-  loaded KernelSU `32843 / UAPI 7` and restored SELinux to enforcing in
-  `12.4s`; a separate native UAR run loaded SukiSU-Nova driver `35198 / UAPI 7`.
+  One UI 9 / Android 17) — re-verified on 2026-12-22. Boot, BTF, and kallsyms
+  were independently regenerated from the provided AP and produced a profile
+  byte-for-byte identical to the bundled profile. Three consecutive clean-boot
+  App-UID runs loaded SukiSU-Nova driver `35198 / UAPI 7`, restored SELinux to
+  enforcing, and completed in `30.3s / 43.8s / 48.4s`.
 - SM-S948U1 `S948USQU6ZZKU` (6.12.69 p964381c, s26) — statically calibrated,
   not yet device-verified.
 
@@ -204,53 +204,42 @@ The SM-S9380 `umh-61821` chain uses Stage A for the UAR reclaim, Stage B for
 call_usermodehelper_exec_work` UMH root. It does not write a committed cred,
 avoiding Samsung KDP's `cred_jar_ro` panic path.
 
-The `umh-61821` path includes the upstream deterministic decoy OOO safety layer
-and profile-selected fast timings. On SM-S9380, 7 clean-boot standalone runs
-produced 5 `root_proof` successes, 2 root-gate safe exits and 0 accidental
-reboots; the fastest verified run completed in 7.39 seconds. A faster 3.25
-second run without decoy was not stable because a reclaim miss could panic, so
-3 seconds is not yet a supported promise. UAR exposes KernelSU, KernelSU-Next,
-and SukiSU-Nova for late-load. SukiSU-Nova completed a real One UI 9 UAR
-late-load with driver `35198 / UAPI 7`; KernelSU-Next remains open for
+The `umh-61821` path includes the upstream decoy OOO mitigation and
+profile-selected fast timings. A previous App-domain failure was traced to
+16K flush guards being rearmed immediately before `old.go` was released; that
+pre-go TCP/softirq disturbance prevented the `rmem=0` hazardous-root gate.
+The guards are now rearmed before each trial establishes its guards, top-up
+pools, and race threads. Current S9380 settings use 16384 flush pairs,
+`4 × 8192 = 32768` txoptions spray sockets, a persistent 20000-object blind
+predrain, 1024 blind top-up objects per trial, and 6144 single-focus decoy
+pairs. The three post-fix App runs completed without a reboot or panic.
+
+UAR exposes KernelSU, KernelSU-Next, and SukiSU-Nova for late-load.
+SukiSU-Nova completed real One UI 9 UAR runs with driver `35198 / UAPI 7` and
+displayed `LKM / working` in the manager; KernelSU-Next remains open for
 user-side device testing. MapleSU remains gated off.
+
+A known independent boundary remains: decoy connectivity still uses a 500ms
+timeout and a timed-out worker can leave fewer than 6144 pairs while
+`decoy_prepare()` continues for any nonzero remainder. The three current
+regressions built all 6144 pairs and did not trigger this path, but partial
+pools are not yet strictly fail-closed.
 
 For UAR the app stages the root helper, `ksud`, and boot-state file in private
 app storage, then executes `libgsuar.so` directly from `nativeLibraryDir`.
-Fast Stage A runs up to 32 attempts and falls through to the generic scan on a
-miss (`FAST_STAGE_A_MISS`). On S9380 the app cpuset permits `r0` (0/1/2/3);
-the `u` mapping stays at the end of the table so `fast_stage_a_map=0` remains
-`r0`; when `/proc/slabinfo` is unreadable, Stage B uses persistent blind
-predrain and spare top-up pools (1024 objects per attempt, avoiding the faster
-accumulation of the former 4096 tier). A clean-boot App-UID regression on One UI 8.5
-completed with `exit 0` in `9.1s` on 2026-12-21 (standalone native run:
-`11.3s`). On One UI 9 the verified App-UID run completed with KernelSU
-late-load and enforcing SELinux in `12.4s`; the standalone no-KSU run completed
-in `6.84s`. Stage B/C now allow up to 256 safe retries, and the
-fixed-candidate scheduler advances by executed slots so all candidates remain
-reachable after skipped `preferred` turns. All Stage C paths force `lead=0`,
-and the write pools include `32768/50/q1000/storm80`. The slabinfo-aware path
-reserves up to 2048 kmalloc-512 top-up sockets.
-A 2026-12-21 App-UID fast-path prototype overlapped more preparation work,
-but random Stage B/C retries pushed the run to `15.2s`; it was not merged.
-The shipped path keeps the deterministic decoy safety layer, and a
-sub-5-second end-to-end target is not currently claimed.
+Fast Stage A runs `32 × 6 = 192` attempts before generic fallback. S9380
+`umh-61821` uses `fast_write_attempts=32` with a 64-trial Stage B/C cap, so all
+trial budgets stay in the verified ranked pool. Stage C forces `lead=0`.
+The app does not gate execution on uptime and does not change
+`/data/local/tmp` permissions. Successful current runs leave only the system
+`dalvik-cache` directory there.
 
-Release
-[`auto-20261221-1253`](https://github.com/250965249/GhostSam/releases/tag/auto-20261221-1253)
-was built from commit `e36af7274dfe8ed112409dc1f6f0b540569309a5` by successful
-[Actions run 50802455562](https://github.com/250965249/GhostSam/actions/runs/50802455562)
-and published. Its embedded runner completed a blind no-KSU end-to-end check
-on One UI 9 (`free_est=-1 / blind=1 / topup_cap=1024`).
-`GhostSam_20261221-1253.apk` (43212131 bytes) has SHA-256
-`e9d3dc7a7806ca22e0afd5835e2f030effb170540dab242bf6130301056e2179`;
-its embedded `lib/arm64-v8a/libgsuar.so` has SHA-256
-`7af6ece1856a370938da5003302d622d9e746f56d5ce22c389e1865632112197`.
-Stage A hit on attempt 25, Stage B wrote on attempt 14, Stage C triggered on
-attempt 3, and the caller recorded `root_proof owner uid=0 gid=0`, exit `0`,
-and `16272ms` end to end. This regression covers only the extracted embedded
-runner's no-KSU path, not a fresh installed-App or manager-pairing run; UAR
-remains a probabilistic race and does not promise a fixed duration or zero
-reboots.
+The latest signed APK is published by the repository's
+[GitHub Actions auto-build workflow](https://github.com/250965249/GhostSam/actions/workflows/auto-build.yml)
+and listed under
+[GitHub Releases](https://github.com/250965249/GhostSam/releases).
+UAR remains a probabilistic race; the current three-run evidence does not
+promise a fixed duration or zero reboots.
 
 Other firmware/models without an exact or compatible profile fail closed as
 unsupported (s22/5.10 is not wired yet). Same-KMI updates can try the

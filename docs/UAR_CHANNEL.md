@@ -1,14 +1,12 @@
 # UAR 提权通道（CVE-2026-143204）
 
 > 状态：**SM-S9380 One UI 8.5 / One UI 9 UMH 路径均已真机验证；App 本地无
-> ADB runner 已接入；SM-S948U1 仍为静态定标**。SM-S9380 已完成历史 7 个干净
-> boot 及 One UI 9 的 `root_proof` / 安全退出验证，当前不承诺 5 秒级稳定耗时；
-> One UI 9 独立 no-KSU 初测为 6.84 秒，App 本地整链初测为 12.4 秒；当前发布
-> `auto-20261221-1631` 的 App-local SukiSU-Nova 整链实测为 15.3 秒，
-> root proof、ksud late-load 与管理器识别均通过。
+> ADB runner 已接入；SM-S948U1 仍为静态定标**。2026-12-22 已从
+> `S9380ZCUFDZL4` AP 独立重算 Boot/BTF/kallsyms，profile 与仓库版本逐字节一致；
+> 修复 App 域 16K flush guard 的 pre-go 扰动后，连续 3 个干净 boot 的
+> App-local SukiSU-Nova 整链均成功，耗时 `30.3s / 43.8s / 48.4s`。
 > UAR 已开放 KernelSU-Next 供用户侧真机测试，SukiSU-Nova 已完成 One UI 9
-> 真机 late-load，
-> MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
+> 真机 late-load，MapleSU 仍关闭（见「验证记录」与「限制与风险」）。
 
 ## 1. 通道概述
 
@@ -117,19 +115,74 @@ cp build/s9380/bin/su_daemon ../app/app/src/main/assets/payloads/s9380/su_daemon
 slot 与 hazardous 状态保护。三个字段省略时默认均为 `0`，即关闭快速路径。
 Stage B/C 还可通过 `--fast-stage-b-spec`、
 `--fast-stage-c-spec`、`--fast-write-attempts` 优先尝试已验证的写时序；S9380
-当前使用 `0 / 0 / 24`。Stage B/C 的固定候选按“实际执行到的固定尝试次数”
+当前使用 `0 / 0 / 32`。Stage B/C 的总尝试上限为 64；`fast_write_attempts=32`
+乘 3 个固定周期后覆盖完整 64 次预算。固定候选按“实际执行到的固定尝试次数”
 轮转，因此加入新候选或跳过 `preferred` 轮次后不会漏掉数组首项；S9380 的
 Stage B/C 候选池分别覆盖 6 / 4 项，包含真机命中的
 `32768 / 50 / qlag=1000 / storm=80`。Stage C 在代码路径上强制所有候选
 （包括 `preferred` 与通用回退）使用 `lead=0`，不再只依赖 profile 约定。
 
-Stage B/C 已移植上游确定性 decoy 安全层：purge 前用合法单节点 OOO skb 填满剩余
-fclone 槽，miss 时由 decoy 承受 purge，再按 enforce 副作用 / daemon socket 判定
-`SAFE_MISS`，把危险描述符转交 keeper 并重试。危险 fd 的描述符分摊到由 6 个
-keeper 进程组成的池，适配 S9380
-`RLIMIT_NOFILE=32768`。
+Stage B/C 已移植 upstream decoy OOO 安全机制：purge 前用合法单节点 OOO skb
+填满剩余 fclone 槽，miss 时由 decoy 承受 purge，再按 enforce 副作用 /
+daemon socket 判定 `SAFE_MISS`，把危险描述符转交 keeper 并重试。危险 fd 的
+描述符分摊到由 6 个 keeper 进程组成的池；预算按进程实际 `RLIMIT_NOFILE`
+计算，S9380 App 域实测为 `524288/524288`。decoy 准备阶段仍有已记录的
+500ms 建连超时与部分池 fail-open 边界，见「限制与风险」。
 
 ### 验证记录
+
+#### 2026-12-22 SM-S9380 Boot 重算与 App 域 root gate 修复
+
+从 `S9380ZCUFDZL4` AP 独立重新提取 Boot：
+
+- `boot.img`：`101122048` 字节，SHA-256
+  `dd138b8cb45e13ce90a6d16a73fc0db82150f46537209e21430161425755d28d`；
+- `kernel.Image`：`39115264` 字节，SHA-256
+  `92cf193c66840040ac39f2d01821ba2255f3eeed6b7620a92bfd1b471fe0e89d`；
+- BTF：`147819` types，SHA-256
+  `8a2b7c30bacea773d9801867a117d29637ffb0e59d0c53ec31424cea9ac6edba`；
+- kallsyms：`110978` 个唯一符号。
+
+重新生成的 profile 与仓库现有
+`exploit/profiles/uar/s9380/s9380-fdzl4-6.6.127.json` SHA-256 完全一致，
+`tools/uar_profiles_to_c.py --check` 输出 `up to date`。本轮失败与 Boot/BTF
+结构 offset 或符号地址无关。
+
+旧实现把 16384 对 flush guard 的 rearm hook 放在 `run_race()` 已建立三个竞态
+线程之后、立即放行 `old.go` 之前。重挂产生的 TCP/softirq/调度扰动会让 App 域
+极难形成 `rmem=0` root gate；这不是 blind predrain 或 32768 txoptions spray
+失效。现在 `run_stage_b_once()` 在本轮 guard、top-up 与 race 建立前完成
+`flush_pool_rearm_hook()`，所有成功与错误路径均成对 disarm。
+
+当前 S9380 配置：
+
+- Stage A fast 预算：`32 × 6 = 192`；
+- Stage B/C：`fast_write_attempts=32`，总尝试上限 64，均在已验证候选池内；
+- 16384 对 flush guard；4 × 8192 = 32768 个 txoptions spray；
+- 不可读取 `/proc/slabinfo` 时使用 20000 个常驻 blind predrain、每轮 1024 个
+  blind top-up，累计上限 131072；
+- 6144 对 decoy，`L` 避开 q_cpu，`B` 使用 7/8 q_cpu + 1/8 分摊；
+- 无 uptime 检查，不修改 `/data/local/tmp` 权限，App 本地 helper / socket /
+  ksud 仅在私有目录与 late-load 窗口内使用。
+
+真实设备验证：
+
+| 域 / 轮次 | Stage A | Stage B | Stage C | 端到端 | 结果 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| shell forced-blind | 第 81 次 | 第 12 次 | 第 3 次 | — | `root_proof`，无 panic |
+| App 第 1 轮 | 第 116 次 | 第 8 次 | 第 1 次 | 30.3s | SukiSU-Nova `exit 0` |
+| App 第 2 轮 | 第 132 次 | 第 19 次 | 第 1 次 | 43.8s | SukiSU-Nova `exit 0` |
+| App 第 3 轮 | 第 166 次 | 第 19 次 | 第 1 次 | 48.4s | SukiSU-Nova `exit 0` |
+
+三轮 App 测试均在独立干净 boot 完成：boot ID 未变化、无重启/panic；
+`root_proof owner uid=0 gid=0` 与 `kernelsu late-load succeeded` 均通过，
+驱动版本 `35198 / UAPI 7 / flags=0x5`；`su -c id` 为 `u:r:ksu:s0`，
+SELinux 为 `Enforcing`，`kernelsu` 位于 `/proc/modules`，SukiSU-Nova 管理器
+显示 `LKM / 工作中`；`/data/local/tmp` 仅剩系统 `dalvik-cache`。三轮 decoy
+均完整创建 6144 对，未出现 `DECOY_WORKER_FAIL`。
+
+> 以下保留 2026-12-21 及更早的阶段记录，仅用于追溯变更。旧样本中的尝试次数、
+> top-up 上限、耗时与候选池结论不代表当前实现；以本节和「限制与风险」为准。
 
 快速字段与 decoy 已在 S9380 完成 7 个干净 boot 验证：5 次 `root_proof` 成功、
 2 次在 root-gate 未命中时安全退出、0 次意外重启。8 线程并行准备 6144 对 decoy
@@ -169,7 +222,7 @@ helper 路径重定向到已推送的新版 `su_daemon`。验证完成后已将�
 `6.6.127-android15-8-pf6bcb69-abogkiS9380ZCUFDZL4-4k` 精确一致；
 `boot.img` SHA-256 为
 `dd138b8cb45e13ce90a6d16a73fc0db82150f46537209e21430161425755d28d`。
-新 profile 由该内核的 BTF 与 115163 条 kallsyms 重新生成，所有结构偏移与
+新 profile 由该内核的 BTF 与 110978 个唯一 kallsyms 符号重新生成，所有结构偏移与
 6.6.98 相同，11 个 profile 内核符号地址全部更新；slide 窗口继续显式允许 `nokaslr`
 的 `slide=0`。
 
@@ -179,10 +232,8 @@ helper 路径重定向到已推送的新版 `su_daemon`。验证完成后已将�
   `/proc/slabinfo`，走 `BLIND_PREDRAIN=20000`；Stage B 第 4 次写中，
   Stage C 第 9 次触发，KernelSU `32843 / UAPI 7` late-load 成功，SELinux
   恢复 `Enforcing`，App 记录 `result=Succeeded`，总耗时 `12.4s`。
-- 首次 shell 尝试在 64 次上限内出现 1 次 `STAGEB_SAFE_MISS`，decoy 安全吸收
-  hazardous purge 后继续重试至上限，未重启但最终 `WRITE_FAIL`。因此 Stage
-  B/C 的安全重试上限提高到 256；可读 slabinfo 的路径将 kmalloc-512 top-up
-  上限提高到 2048 个对象以减少 reclaim miss。
+- 首次 shell 尝试中出现 1 次 `STAGEB_SAFE_MISS`，decoy 吸收 hazardous purge
+  后继续重试，未重启但最终 `WRITE_FAIL`。
 
 App UID 回归同样没有重复构建 APK：在已安装 App 中热替换了由当前源码编译的
 `libgsuar.so`，helper 与 `ksud` 使用仓库同版本资产。正式发布构建将携带同一
@@ -275,70 +326,6 @@ APK 内 `assets/payloads/s9380/preload.so` 为 158312 字节且 SHA-256 与原�
 样本一致，`lib/arm64-v8a/libgsuar.so` SHA-256 为
 `1b12f1c99cd39ac754d5888b54077ea41710475d376024834e8673a3c577c38b`，两者均
 包含 `ROOT_MIRROR_WARN` 与 `BLIND_TOPOUT_EXHAUSTED` 修复标记。
-
-#### 2026-12-21 App-local 实测补充：Stage B fast 窗口提前耗尽
-
-将 `auto-20261221-1549` 安装到手机后，以 App 实际默认的 SukiSU-Nova 执行，
-Stage A 第 16 次命中、SELinux 写前检查通过，但 Stage B 最终安全失败，未重启：
-
-- 64 次 blind 尝试中 45 次通过 usable gate，仅第 23、24 次形成可执行 purge
-  的 root gate；两次均为 `STAGEB_SAFE_MISS enforce=-1`。
-- 第 25–64 次落入通用时序池后，40 次均未再形成 root gate，最终在
-  `spares_reserved=65536/65536` 输出 `BLIND_TOPOUT_EXHAUSTED`。
-- `enforce=-1` 是 App 域读取 `/sys/fs/selinux/enforce` 的 `EACCES`；真正写中
-  permissive 后才会读到 `0`，所以这两次确为 reclaim miss，不是成功误判。
-  失败后设备仍为 `Enforcing` 也交叉确认了这一点。
-
-本轮把 Stage B/C 的快速时序窗口改为 `fast_write_attempts × 3`（S9380 为
-`24 × 3 = 72`）。blind top-up 上限仍为 65536、每轮仍为 1024，因此最多执行
-64 次，但全部保持在已验证的快速候选池内，不再把后半预算耗在通用时序上。
-Stage B 固定池同时用历史命中最好的
-`32768 / delay=24 / lead=0 / qlag=1000 / storm=40` 替换从未成功的
-`1 / delay=50 / qlag=2000`：前者 51 次尝试得到 6 次 trigger、5 次写成功；
-后者 20 次尝试得到 2 次 trigger、0 次成功。
-
-使用新 native（`preload.so` SHA-256
-`6eb3bb69dac28f14a14c8285b8c5f7a705ea0d1d1c35de322aacbf6dd9eee8be`）和
-`ksud-sukisu` 在干净 boot 强制 `blind=1` 直测：Stage A 第 3 次命中，Stage B
-第 7 次写中，Stage C 第 3 次触发；root proof 通过，
-`kernelsu driver verified version=35100 uapi=6 flags=0x5`，host `exit 0`，
-总耗时 `8.52s`，未重启。
-
-随后对 `auto-20261221-1612` 做真实 App-local SukiSU 复测时，Stage B 与
-Stage C 均成功、daemon socket 为 `root` 且命令输出 `uid=0(root)`；但 root
-proof 被写入 App 私有目录时返回 `Operation not permitted`，随后
-`root_proof read errno=22` 终止，ksud 未执行，SukiSU 管理器保持未安装。该结果
-说明临时 root 已建立但完整提权尚未完成。
-
-提交 `abb714f` 将 App-local 的 `GHOSTSAM_ROOT_PROOF_PATH` 恢复为公共临时
-nonce 路径，保留普通文件、`uid=0`、`gid=0` 与本次 nonce 校验，并由同一
-root daemon 在校验后立即删除。Actions run `50845298583` 全部成功并发布
-`auto-20261221-1631`：`GhostSam_20261221-1631.apk` 为 43228383 字节，
-SHA-256 为
-`af6eb1512b0169d5d66b07f823620eb5ec7d949413749c7fa0134e090802036e`；内嵌
-`lib/arm64-v8a/libgsuar.so` 与 `assets/payloads/s9380/preload.so` 的
-SHA-256 分别为
-`766014d6898fb55d93fdd5d70fef57865bccf0a80f0ca259db442f9a9cfbda26`、
-`6eb3bb69dac28f14a14c8285b8c5f7a705ea0d1d1c35de322aacbf6dd9eee8be`。
-
-用该 APK 在 SM-S9380 / `S9380ZCUFDZL4` 的 Local UAR 默认 SukiSU-Nova
-（`com.sukisu.nova`）上复测：
-
-- Stage A 第 19 次命中，Stage B 第 7 次 `write ok`，Stage C 第 11 次触发；
-- `root client proof: root_proof owner uid=0 gid=0`，随后
-  `GHOSTSAM_KSUD_COPY_OK`；
-- `kernelsu driver verified version=35198 uapi=7 flags=0x5
-  (su_allow=1 enable=1)`、`kernelsu late-load succeeded`，App 显示成功并以
-  `exit 0` 完成，耗时 `15.3s`；
-- SukiSU-Nova 管理器实际显示 `LKM · 工作中`、驱动 `35198-7`，shell 侧
-  `/proc/modules` 同时可见 `kernelsu 499712 1 - Live`；
-- 全程 boot ID 未变化，结束后 SELinux 为 `Enforcing`，`/data/local/tmp`
-  只剩系统 `dalvik-cache`，无固定 `root_proof`、`ksud`、`.ksud-stage` 或
-  `temp_su.sock` 残留。
-
-本次日志中的 `sh: can't create /data/adb/ghostsam-boot.log.tmp: Operation not
-permitted` / `ROOT_MIRROR_WARN rc=1` 是可选 boot 状态镜像失败，不影响已经
-通过的 root proof 与 ksud late-load。
 
 #### 2026-12-21 发布级回归（`auto-20261221-1253`）
 
@@ -456,24 +443,18 @@ Stage B/C 重试并仍需满足同一安全边界。
 ## 4. 限制与风险（务必阅读）
 
 - **验证范围**：SM-S9380 `S9380ZCSDCZH1` 与 `S9380ZCUFDZL4` 的
-  `root_proof`、安全退出、KDP 绕过和 KernelSU late-load 已真机验证；
-  SM-S948U1 `S948USQU6ZZKU`（6.12）仍只有真实内核镜像的静态定标。One UI 9
-  初测完成 2 个成功干净 boot（6.84 / 12.4 秒）和 1 个 decoy 安全退出 boot；
-  本轮另取得 forced-blind `13.35s` / `21.60s` / `27.27s` 与同路径 KernelSU
-  `14.31s` 样本；slabinfo-aware 路径取得 SukiSU-Nova `18.53s` 样本，发布
-  runner 的 blind no-KSU 复验为 `16.27s`，`auto-20261221-1631` App-local
-  SukiSU-Nova 整链复验为 `15.3s`，仍应继续做更多 boot 复验。
-- **不是 5 秒级承诺**：无 decoy 的 3.25 秒结果伴随随机 miss 后 panic；当前
-  One UI 9 standalone `root_proof` 为 6.84 秒，App 本地整链验证值为 12.4 秒；
-  本轮 forced-blind 样本为 13.35–27.27 秒，发布 runner 复验为 16.27 秒；
-  `auto-20261221-1631` App-local SukiSU-Nova 整链复验为 15.3 秒；One UI 8.5
-  历史 App 本地验证值为 9.1 秒，快速路径原型为 15.2 秒。优化必须保留 decoy
-  安全层，不能以稳定性换速度。
-- **OOB / UAF 与 decoy 边界**：`CONFIG_PANIC_ON_OOPS=y`。decoy 已覆盖已知的
-  hazardous purge miss 路径，历史安全层回归完成 7 boot / 0 意外重启验证，
-  但 `topup=4096` 的 One UI 9 A/B 已在 Stage B 观测到重启，且
-  `STAGEB_SAFE_MISS` 后最终 `write ok` 的成功路径仍未直接观测，不能视为对
-  任意内核异常或零重启的安全保证。
+  `root_proof`、KDP 绕过和 KernelSU/SukiSU-Nova late-load 已真机验证；
+  2026-12-22 的 `S9380ZCUFDZL4` 连续 3 个干净 App boot 采用当前
+  early-rearm 配置，分别以 `30.3s / 43.8s / 48.4s` 成功。SM-S948U1
+  `S948USQU6ZZKU`（6.12）仍只有真实内核镜像的静态定标。
+- **不是固定耗时承诺**：UAR 仍依赖概率型竞态；本轮三个样本为
+  `30.3–48.4s`，旧版本的历史快样本不能当作当前回归指标。优化必须保留
+  decoy 路径，不能以稳定性换速度。
+- **OOB / UAF 与 decoy 边界**：`CONFIG_PANIC_ON_OOPS=y`，UAR 不承诺零重启。
+  当前 6144 对 decoy 在本轮三轮 App 回归中均完整建立，未触发部分池；
+  但建连/accept 仍使用 500ms 超时，单 worker 超时后会丢弃该份额，且
+  `decoy_prepare()` 在部分池非零时仍继续。因此不足 6144 对时尚未做到严格
+  fail-closed，这是独立于本次 root-gate 修复的遗留风险。
 - **KDP / 凭据**：当前 `umh-61821` 不写已提交 cred，绕开了 `cred_jar_ro`
   写保护；旧的原地 cred 写入链不得用于三星 KDP 内核，只能作为其他 profile
   的 legacy 路径。
