@@ -1,1 +1,2 @@
 manual build 2026-12-21T16:23Z: restore shared nonce root proof for App-local UAR so ksud late-load can run.
+manual build 2026-12-22: publish early flush-guard rearm fix after three S9380 app-domain device passes.
