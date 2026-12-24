@@ -194,16 +194,19 @@ SM-S9380 的 `umh-61821` 链用 Stage A 完成 UAR reclaim，Stage B 写
 TCP/softirq 扰动使竞态无法形成 `rmem=0` hazardous-root gate；现在每轮在
 建立 guard、top-up 池和竞态线程之前完成 rearm。当前 S9380 配置为 16384 对
 flush guard、`4 × 8192 = 32768` txoptions spray、20000 个常驻 blind predrain、
-每轮 1024 个 blind top-up、6144 对单 focus decoy。修复后三个真实 App 域干净
-boot 均未重启或 panic。
+每轮 1024 个 blind top-up、8192 对 decoy。hazardous root 后 `L` 同时避开
+q_cpu 与 old_cpu；先在 old_cpu 分配 1024 个 `B`，其余非 focus CPU 各 192 个，
+余下 5824 个集中在 q_cpu。2026-12-22 修复后三个真实 App 域干净 boot 均未
+重启或 panic。
 
 UAR 已开放 KernelSU、KernelSU-Next、SukiSU-Nova 的 late-load；SukiSU-Nova
 已在 One UI 9 真机以 UAR 完成 `35198 / UAPI 7` 驱动加载，管理器显示
 `LKM / 工作中`。KernelSU-Next 仍面向用户侧真机测试开放；MapleSU 保持门控关闭。
 
-仍有一项独立边界：decoy 建连/accept 使用 500ms 超时，单 worker 超时后可能
-留下少于 6144 对，而 `decoy_prepare()` 在部分池非零时仍继续执行。当前三轮
-回归均完整建立 6144 对、未触发该路径，但不足 6144 对的严格 fail-closed 尚未实现。
+decoy 建连/accept 仍使用 500ms 超时，单 worker 超时后可能留下少于 8192 对；
+现在 `decoy_prepare()` 在不足 `want` 时记录 `DECOY_SHORTFALL` 并 fail-closed
+退出（不再以部分池继续），`decoy_arm_l()` 未能对全部对发出 `L` 时也会
+在关闭 old/q 之前放弃 victim。
 
 App 本地 UAR 路径由 `LocalUarBackend` 将 helper / ksud / boot 状态放进 App
 私有目录，再直接执行随 APK 提取的 `libgsuar.so`。快速 Stage A 执行

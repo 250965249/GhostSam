@@ -211,8 +211,79 @@ class UarEnvHygieneTests(unittest.TestCase):
         )
         self.assertLess(
             second_guard,
-            source.index("if (trial == 0U)\n            prime_stage(cpus);"),
+            source.index("[*] STAGE_C STEP prime_begin"),
         )
+
+    def test_uar_fast_path_weights_log_dominant_candidates(self):
+        source = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+        decoy = (
+            REPO / "exploit/src/chains/uar/decoy_umh.inc"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("#define FAST_LEAD_WEIGHT 8U", source)
+        self.assertIn("#define FAST_POOL_WEIGHT 32U", source)
+        self.assertIn(
+            "static unsigned int fast_pool_spec_index(unsigned int start,",
+            source,
+        )
+        specs = source.index("} stage_a_fast_specs[] = {")
+        storm64 = source.index(
+            "{ 32768, 32, 1000, 0, 0, 0, 0, 64 },", specs
+        )
+        storm40 = source.index(
+            "{ 32768, 24, 1000, 0, 0, 0, 0, 40 },", specs
+        )
+        self.assertLess(storm64, storm40)
+        self.assertIn("fast_pool_spec_index(fast_spec, stage_a_fast_count,", source)
+        self.assertIn("fast_index, 1U, FAST_LEAD_WEIGHT);", source)
+        self.assertEqual(
+            source.count(
+                "fast_count, fast_index, 2U,\n"
+                "                                         FAST_POOL_WEIGHT)];"
+            ),
+            2,
+        )
+        self.assertNotIn("(fast_stage_a_spec + fast_index) % 2", source)
+
+        self.assertNotIn("fsync(1);", stage_b)
+        self.assertIn("stage_b_acquire_spray_cache", stage_b)
+        self.assertNotIn("build_socket_array(&st->spray_fds", stage_b)
+        self.assertIn("SB PHASES", stage_b)
+        self.assertIn("SB TRY_TOTAL", source)
+        self.assertIn("#define GUARD_BUILD_THREADS      8U", stage_b)
+        self.assertIn("static int guard_establish_all", stage_b)
+        self.assertIn("static int guard_pair_open", stage_b)
+        self.assertNotIn("guard_establish(st,", stage_b)
+        self.assertEqual(stage_b.count("guard_establish_all("), 4)
+        self.assertIn(
+            "if (ds != decoys->count)\n            goto decoy_incomplete;",
+            stage_b,
+        )
+        self.assertIn("DECOY_SHORTFALL", decoy)
+        self.assertIn("if (d->count != want) {", decoy)
+        self.assertIn(
+            "static void decoy_dispose_after_purge(struct decoy_set *d)",
+            decoy,
+        )
+        self.assertIn(
+            "read_sock_mem(rx, &rmem, &backlog) != 0 || rmem == 0U",
+            decoy,
+        )
+        self.assertIn("DECOY_DISPOSE_AFTER_PURGE", decoy)
+        self.assertIn(
+            "static int stage_b_pick_cleanup_cpu(", stage_b
+        )
+        self.assertIn("if (!reclaim)\n            return cpu;", stage_b)
+        self.assertEqual(stage_b.count("stage_b_pin_cleanup(cpus);"), 5)
+        self.assertEqual(
+            source.count("decoy_dispose_after_purge(&decoys);"), 4
+        )
+        self.assertNotIn("decoy_close_clean(&decoys);", source)
 
     def test_local_uar_cleans_proof_and_uses_root_boot_claim_copy(self):
         source = (
@@ -418,8 +489,46 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("DECOY_L_CPU", decoy)
         self.assertIn("DECOY_B_CPU", decoy)
         self.assertIn("decoy_cpu_listed", decoy)
-        self.assertIn("decoy_arm_l(decoys, &cpus[0], 1U)", stage_b)
-        self.assertIn("decoy_fire_b(decoys, &cpus[0], 1U)", stage_b)
+        self.assertIn("#define DECOY_PAIRS_DEFAULT 8192U", decoy)
+        self.assertIn("#define DECOY_NONFOCUS_MIN 192U", decoy)
+        self.assertIn("#define DECOY_OLD_EARLY_PAIRS 1024U", decoy)
+        self.assertIn(
+            "const int exclude_l[2] = { cpus[0], cpus[3] };", stage_b
+        )
+        self.assertIn("decoy_arm_l(decoys, exclude_l, 2U)", stage_b)
+        self.assertIn(
+            "decoy_fire_b_early(decoys, cpus[3], decoy_early)", stage_b
+        )
+        hazard = stage_b.index("/* Hazardous root acquired")
+        close_q = stage_b.index("[*] SB STEP close_q", hazard)
+        close_q_done = stage_b.index("st->race.q_fd = -1;", close_q)
+        early_b = stage_b.index(
+            "decoy_fire_b_early(decoys, cpus[3], decoy_early)",
+            close_q_done,
+        )
+        restore_q = stage_b.index(
+            "if (pin_cpu(cpus[0]) != 0)", early_b
+        )
+        check_early = stage_b.index(
+            "if (ds != decoy_early)", early_b
+        )
+        self.assertLess(close_q_done, early_b)
+        self.assertLess(restore_q, check_early)
+        self.assertIn(
+            "decoy_fire_b(decoys, &cpus[0], 1U, cpus[3],", stage_b
+        )
+        self.assertIn(
+            "if (ds != decoys->count ||\n"
+            "            decoys->ooo < decoys->count ||\n"
+            "            decoys->err_pairs != 0U ||\n"
+            "            decoys->incomplete)",
+            stage_b,
+        )
+        self.assertIn(
+            "d->err_pairs = d->count;\n"
+            "\t\td->incomplete = true;",
+            decoy,
+        )
         self.assertIn(
             "if (pin_cpu(cpus[0]) != 0)\n        goto fatal;", stage_b
         )
@@ -441,7 +550,60 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("timing.lead_ns = 0U;", source)
         self.assertNotIn("fixed_attempt", source)
 
-    def test_stage_bc_rearms_flush_guards_before_race_and_disarms_cleanly(self):
+    def test_stage_b_cleanup_pins_cleanup_cpu_before_parking(self):
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+        park = "stage_b_park_held(st, true);"
+        pin = "stage_b_pin_cleanup(cpus);"
+        hazardous = stage_b.index("/* Hazardous root acquired")
+        tail = stage_b[hazardous:]
+
+        # Every post-hazard park must happen on the cleanup CPU, not q_cpu.
+        self.assertEqual(tail.count(park), 4)
+        cursor = 0
+        for _ in range(4):
+            at = tail.index(park, cursor)
+            self.assertTrue(tail[:at].rstrip().endswith(pin))
+            cursor = at + len(park)
+
+        miss = stage_b.split("static void stage_b_cleanup_miss", 1)[1]
+        self.assertLess(miss.index(pin), miss.index("close_guard_pairs(st);"))
+
+    def test_stage_b_retires_applied_spray_to_keepers(self):
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+        body = stage_b.split("static void stage_b_release_spray_cache", 1)[1]
+        body = body.split("\n}\n", 1)[0]
+
+        self.assertIn("if (st->spray_applied != 0U && total != 0U)", body)
+        self.assertIn("decoy_keeper_hold_fds_spread(", body)
+        self.assertIn("SPRAY_RETIRED", body)
+        self.assertLess(
+            body.index("decoy_keeper_hold_fds_spread("),
+            body.index("close_fd_array(&g_stage_b_spray_cache.fds"),
+        )
+
+    def test_stage_b_fires_decoy_b_after_qcpu_only_spray_and_before_purge(self):
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+        tail = stage_b[stage_b.index("/* Hazardous root acquired"):]
+
+        spray_q = tail.index("SB STEP spray_q")
+        decoy = tail.index("SB STEP decoy_fire_b")
+        purge = tail.index("SB STEP purge")
+        self.assertLess(spray_q, decoy)
+        self.assertLess(decoy, purge)
+        self.assertNotIn("spray_rest", tail)
+        self.assertIn("#define SPRAY_CPU_COUNT        1U", stage_b)
+        self.assertIn(
+            "#define SPRAY_TOTAL            (SPRAY_CPU_COUNT * SPRAY_PER_CPU)",
+            stage_b,
+        )
+
+    def test_stage_bc_rearms_flush_guards_and_keeps_pool_armed_through_reclaim(self):
         stage_b = (
             REPO / "exploit/src/chains/uar/stageb_umh.inc"
         ).read_text(encoding="utf-8")
@@ -458,12 +620,23 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("#define SPRAY_PER_CPU          8192U", stage_b)
         self.assertIn("FLUSH_POOL ready pairs=", stage_b)
         self.assertIn("FLUSH_REARM pairs=", stage_b)
+        self.assertNotIn("flush_pool_disarm", stage_b)
+        rearm_body = stage_b.split("static int flush_pool_rearm_hook", 1)[1]
+        rearm_body = rearm_body.split("\n}\n", 1)[0]
+        self.assertIn("stage_b_pick_cleanup_cpu(cpus)", rearm_body)
+        self.assertLess(
+            rearm_body.index("stage_b_pick_cleanup_cpu(cpus)"),
+            rearm_body.index("arm_guards(&g_flush_stage"),
+        )
+        self.assertIn(
+            "drain_cpu = stage_b_pick_cleanup_cpu(cpus);", rearm_body
+        )
         self.assertNotIn("g_uar_race_pre_go", source)
         self.assertNotIn("g_uar_race_pre_go", stage_b)
         self.assertNotIn("GHOSTSAM_UAR_FORCE_BLIND", stage_b)
         once = stage_b.index("static int run_stage_b_once")
         prepare = stage_b.index("err = flush_pool_prepare(cpus[0]);", once)
-        rearm = stage_b.index("err = flush_pool_rearm_hook();", prepare)
+        rearm = stage_b.index("err = flush_pool_rearm_hook(cpus);", prepare)
         guards = stage_b.index("st->listener = make_block_listener_v4", rearm)
         race = stage_b.index("err = run_race(", guards)
         self.assertLess(prepare, rearm)
@@ -473,13 +646,13 @@ class UarEnvHygieneTests(unittest.TestCase):
             "err = drain_range(st, 0, FIRST_DRAIN_COUNT);",
             stage_b.index("static int run_stage_b_once"),
         )
-        flush_disarm = stage_b.index("err = flush_pool_disarm();", drain)
         reclaim = stage_b.index(
-            "err = reclaim_reserved_guards(st, cpus);", flush_disarm
+            "err = reclaim_reserved_guards(st, cpus);", drain
         )
-        self.assertLess(flush_disarm, reclaim)
+        self.assertLess(drain, reclaim)
         self.assertIn(
-            "(void)flush_pool_disarm();\n    stage_b_retire_blind_pools(st);",
+            "stage_b_pin_cleanup(cpus);\n"
+            "    stage_b_retire_blind_pools(st);",
             stage_b,
         )
         no_topout = stage_b.index("return STAGE_B_RC_NO_TOPOUT;", once)
@@ -493,6 +666,144 @@ class UarEnvHygieneTests(unittest.TestCase):
         self.assertIn("stage_b_cleanup_miss(st, cpus);", stage_b[
             predrain_error:stage_b.index("return -1;", predrain_error)
         ])
+
+    def test_flush_pool_topup_only_between_full_sweeps(self):
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("#define FLUSH_TOPUP_COUNT      256U", stage_b)
+        self.assertIn("#define FLUSH_SWEEP_INTERVAL   4U", stage_b)
+        self.assertIn("static unsigned int g_flush_rearm_calls;", stage_b)
+        rearm_body = stage_b.split("static int flush_pool_rearm_hook", 1)[1]
+        rearm_body = rearm_body.split("\n}\n", 1)[0]
+        self.assertIn(
+            "(g_flush_rearm_calls % FLUSH_SWEEP_INTERVAL) == 0U", rearm_body
+        )
+        self.assertIn(
+            "pairs = sweep ? g_flush_stage.pairs_made : FLUSH_TOPUP_COUNT;",
+            rearm_body,
+        )
+        self.assertIn("FLUSH_POOL topup drain failed", rearm_body)
+        self.assertIn("FLUSH_REARM pairs=%u cpu=%u ms=%", rearm_body)
+        self.assertIn(" g_flush_rearm_calls++;", rearm_body)
+        # Full drain must stay on the cleanup CPU and only run on sweeps.
+        sweep_idx = rearm_body.index("if (sweep && g_flush_pool_armed)")
+        cleanup_idx = rearm_body.index(
+            "drain_cpu = stage_b_pick_cleanup_cpu(cpus);"
+        )
+        self.assertLess(sweep_idx, cleanup_idx)
+        self.assertLess(
+            cleanup_idx,
+            rearm_body.index("err = pin_cpu((int)g_flush_pool_cpu);"),
+        )
+
+    def test_safe_miss_disposes_decoy_pool_after_purge(self):
+        source = (
+            REPO / "exploit/src/chains/uar/uar_umh.c"
+        ).read_text(encoding="utf-8")
+        for marker in ("STAGEB_SAFE_MISS", "STAGEC_SAFE_MISS"):
+            at = source.index(marker)
+            window = source[source.rindex("if (decoy_ready)", 0, at):at]
+            self.assertIn("decoy_dispose_after_purge(&decoys);", window, marker)
+            self.assertNotIn("decoy_park(&decoys);", window, marker)
+
+    def test_stage_bc_pcp_prep_before_final_guard_drain(self):
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("#define SB_PCP_PREP_MB_DEFAULT 64UL", stage_b)
+        self.assertIn("GHOSTSAM_UAR_PCP_PREP_MB", stage_b)
+        self.assertIn("SB PCP_PREP mb=", stage_b)
+        self.assertIn("static void sb_pcp_release_qcpu(void)", stage_b)
+        self.assertIn("madvise(g_sb_pcp_buf, g_sb_pcp_len, MADV_DONTNEED)",
+                      stage_b)
+        once = stage_b.index("static int run_stage_b_once")
+        reclaim = stage_b.index(
+            "err = reclaim_reserved_guards(st, cpus);", once
+        )
+        prep = stage_b.index("sb_pcp_prep_qcpu();", reclaim)
+        drain_guards = stage_b.index('SB STEP drain_guards', prep)
+        spray = stage_b.index('SB STEP spray_q', drain_guards)
+        self.assertLess(reclaim, prep)
+        self.assertLess(prep, drain_guards)
+        self.assertLess(drain_guards, spray)
+        pin_def = stage_b.index(
+            "static void stage_b_pin_cleanup(const int cpus"
+        )
+        pin_body = stage_b[pin_def:stage_b.index("\n}\n", pin_def)]
+        self.assertIn("sb_pcp_release_qcpu();", pin_body)
+        self.assertLess(
+            pin_body.index("pin_cpu(cleanup_cpu)"),
+            pin_body.index("sb_pcp_release_qcpu();"),
+        )
+
+    def test_stage_b_2141_prime_anon_fake_and_pool_donor(self):
+        stage_b = (
+            REPO / "exploit/src/chains/uar/stageb_umh.inc"
+        ).read_text(encoding="utf-8")
+
+        # upstream 2.1.41 order-2 free_count priming + anon fake page spray
+        self.assertIn("#define SB_PRIME_MB_DEFAULT    16UL", stage_b)
+        self.assertIn("GHOSTSAM_UAR_PRIME_PCP_MB", stage_b)
+        self.assertIn("SB PRIME_PREPARED mb=", stage_b)
+        self.assertIn("SB PRIME_FIRED mb=", stage_b)
+        self.assertIn("F_SETPIPE_SZ, 1 << 20", stage_b)
+        self.assertIn("#define SB_ANON_FAKE_MB_DEFAULT 128UL", stage_b)
+        self.assertIn("GHOSTSAM_UAR_ANON_FAKE_MB", stage_b)
+        self.assertIn("SB ANON_FAKE_SPRAY mb=", stage_b)
+
+        once = stage_b.index("static int run_stage_b_once")
+        race = stage_b.index("err = run_race(&cfg, filter, cpus[3]", once)
+        self.assertLess(stage_b.index("sb_prime_ensure();", once), race)
+        self.assertLess(stage_b.index("sb_anon_prepare();", once), race)
+
+        reclaim = stage_b.index(
+            "err = reclaim_reserved_guards(st, cpus);", once
+        )
+        prep = stage_b.index("sb_pcp_prep_qcpu();", reclaim)
+        prime_fire = stage_b.index("sb_prime_fire();", prep)
+        drain_guards = stage_b.index("SB STEP drain_guards", prime_fire)
+        spray = stage_b.index("SB STEP spray_q", drain_guards)
+        anon = stage_b.index("SB STEP anon_fake_spray", spray)
+        decoy = stage_b.index("SB STEP decoy_fire_b", anon)
+        purge = stage_b.index("SB STEP purge", decoy)
+        self.assertLess(prep, prime_fire)
+        self.assertLess(prime_fire, drain_guards)
+        self.assertLess(drain_guards, spray)
+        self.assertLess(spray, anon)
+        self.assertLess(anon, decoy)
+        self.assertLess(decoy, purge)
+        self.assertIn("sb_anon_spray(st->srh);", stage_b[anon:decoy])
+
+        # the fake template must follow the active profile layout instead of
+        # the upstream kernel's hard-coded 0xf8 (s9380 fclone span is 0xf0)
+        spray_def = stage_b.index("static void sb_anon_spray(")
+        spray_body = stage_b[spray_def:stage_b.index("\n}\n", spray_def)]
+        self.assertIn("g_prof.fclones_skb2_off", spray_body)
+        self.assertIn("g_prof.fclones_ref_off", spray_body)
+        self.assertIn("srh + fake_off, span", spray_body)
+        self.assertIn("for (k = 0; k < 8U; k++)", spray_body)
+
+        # upstream 2.1.41 pool donor drain
+        self.assertIn("#define FLUSH_DONOR_DEFAULT    1024U", stage_b)
+        self.assertIn("GHOSTSAM_UAR_POOL_DONOR", stage_b)
+        self.assertIn("POOL_DONOR_DRAINED count=", stage_b)
+        self.assertIn("drain_range_rev(&g_flush_stage, 0U, donor)", stage_b)
+        self.assertIn("g_flush_live_start", stage_b)
+
+    def test_uar_apk_payload_test_verifies_embedded_runner(self):
+        script = (
+            REPO / "tools/uar_apk_payload_test.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn("build gsuar: phony", script)
+        self.assertIn("Refusing stale payload", script)
+        self.assertIn("Template APK is older than app source", script)
+        self.assertIn("Packaged libgsuar.so hash mismatch", script)
+        self.assertIn("Signed APK libgsuar.so hash mismatch", script)
+        self.assertIn("function Get-ZipEntrySha256Hex", script)
+        self.assertIn("(embedded copy verified)", script)
 
     def test_app_hosted_uar_runs_without_adb(self):
         backend = (

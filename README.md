@@ -211,19 +211,21 @@ pre-go TCP/softirq disturbance prevented the `rmem=0` hazardous-root gate.
 The guards are now rearmed before each trial establishes its guards, top-up
 pools, and race threads. Current S9380 settings use 16384 flush pairs,
 `4 × 8192 = 32768` txoptions spray sockets, a persistent 20000-object blind
-predrain, 1024 blind top-up objects per trial, and 6144 single-focus decoy
-pairs. The three post-fix App runs completed without a reboot or panic.
+predrain, 1024 blind top-up objects per trial, and 8192 decoy pairs. After a
+hazardous root, `L` avoids both q_cpu and old_cpu; old_cpu first receives
+1024 `B` allocations, every other non-focus CPU gets 192, and the remaining
+5824 are concentrated on q_cpu. The three 2026-12-22 post-fix App runs
+completed without a reboot or panic.
 
 UAR exposes KernelSU, KernelSU-Next, and SukiSU-Nova for late-load.
 SukiSU-Nova completed real One UI 9 UAR runs with driver `35198 / UAPI 7` and
 displayed `LKM / working` in the manager; KernelSU-Next remains open for
 user-side device testing. MapleSU remains gated off.
 
-A known independent boundary remains: decoy connectivity still uses a 500ms
-timeout and a timed-out worker can leave fewer than 6144 pairs while
-`decoy_prepare()` continues for any nonzero remainder. The three current
-regressions built all 6144 pairs and did not trigger this path, but partial
-pools are not yet strictly fail-closed.
+Decoy connectivity still uses a 500ms timeout and a timed-out worker can
+leave fewer than 8192 pairs, but `decoy_prepare()` now fails closed on any
+shortfall (`DECOY_SHORTFALL`) instead of continuing with a partial pool, and
+`decoy_arm_l()` abandons the victim when it cannot arm every pair.
 
 For UAR the app stages the root helper, `ksud`, and boot-state file in private
 app storage, then executes `libgsuar.so` directly from `nativeLibraryDir`.
