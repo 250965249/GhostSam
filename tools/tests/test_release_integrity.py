@@ -60,7 +60,9 @@ class ReleaseIntegrityTests(unittest.TestCase):
 
     def test_catch_up_excludes_drafts_and_publication_requires_valid_inputs(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/auto-build.yml').read_text(encoding='utf-8')
-        self.assertIn('release list -R "$GITHUB_REPOSITORY" --exclude-drafts', workflow)
+        gate_script = (Path(__file__).resolve().parents[1] / 'should_build.py').read_text(encoding='utf-8')
+        self.assertIn('should_build.py', workflow)
+        self.assertIn('not r.get("draft")', gate_script)
         self.assertIn("steps.manifest.outputs.invalid == 'true'", workflow)
         self.assertIn("needs.build.outputs.invalid != 'true'", workflow)
         self.assertIn("needs.managers.result == 'success'", workflow)

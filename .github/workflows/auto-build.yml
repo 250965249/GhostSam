@@ -12,8 +12,10 @@ on:
   # GitHub's scheduler for this account is unreliable: the producers' 18:00 UTC
   # slot actually fires around 22:30 UTC, and GhostRun's 21:00 UTC slot was
   # skipped outright on 2026-11-06 with no run entry at all. Fire three times a
-  # day; the `gate` job skips the extra attempts once that day's release exists,
-  # and manual runs always build.
+  # day; the `gate` job (tools/should_build.py) skips an extra attempt only when
+  # the current producer payload sha256s were already shipped in a release
+  # published within the last 20 hours. A new producer build on the same day
+  # is therefore still picked up by the catch-up runs.
   schedule:
     - cron: "0 21 * * *"   # 05:00 Asia/Shanghai
     - cron: "0 1 * * *"    # 09:00 Asia/Shanghai (catch-up)
@@ -52,28 +54,22 @@ jobs:
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: Ci
+          fetch-depth: 1
+
       - name: Decide whether this trigger should build
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -u
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "::notice::${{ github.event_name }} trigger - building"
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          today=$(date -u +%Y%m%d)
-          existing=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 30 \
-            --json tagName \
-            --jq "[.[] | select(.tagName | startswith(\"auto-$today\"))] | .[0] // empty")
-          if [ -n "${existing:-}" ]; then
-            echo "::notice::already published $existing today - skipping this scheduled attempt"
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::nothing published for $today yet - building"
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          python3 tools/should_build.py \
+            --repository "$GITHUB_REPOSITORY" \
+            --event-name "${{ github.event_name }}" \
+            --max-age-hours 20 \
+            --github-output "$GITHUB_OUTPUT"
 
   sync:
     needs: gate

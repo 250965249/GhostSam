@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 ORDER = ["sukisu", "next", "default"]
@@ -39,17 +40,27 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def sync_cell(entry: dict) -> str:
+def sync_cell(entry: dict, now: datetime | None = None) -> str:
     behind = entry.get("behind_upstream")
+    age_note = ""
+    built_at = entry.get("built_at")
+    if built_at:
+        try:
+            ts = datetime.fromisoformat(str(built_at).replace("Z", "+00:00"))
+            age_h = ((now or datetime.now(timezone.utc)) - ts).total_seconds() / 3600.0
+            if age_h > 48:
+                age_note = f"（⚠️ 载荷构建于 {built_at}，已超 48h 未刷新）"
+        except ValueError:
+            pass
     if behind is None:
-        return "n/a"
+        return f"n/a{age_note}"
     if behind == 0:
         if entry.get("source") == "250965249/KernelSU-Next":
-            return "官方 dev 已同步（三星适配生产方）"
+            return f"官方 dev 已同步（三星适配生产方）{age_note}"
         if entry.get("source") == "250965249/KernelSU":
-            return "官方 main 已同步（三星适配生产方）"
-        return "生产方报告已同步"
-    return f"落后 {behind} 个提交"
+            return f"官方 main 已同步（三星适配生产方）{age_note}"
+        return f"生产方报告已同步{age_note}"
+    return f"落后 {behind} 个提交{age_note}"
 
 
 def variant_rows(lock: dict) -> list[str]:
