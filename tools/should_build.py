@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
 """Decide whether a scheduled GhostSam run should build and publish.
 
-The previous gate skipped every scheduled run once *any* `auto-YYYYMMDD` tag
-existed on the UTC date. Because the first cron fires around 00:30-01:15 UTC and
-the producers usually refresh later in the day, catch-up runs never picked up a
-fresh producer build on the same day. Worse, a quiet rebuild of unchanged
-binaries would republish the exact same payloads.
+GitHub's scheduler can drop a cron slot outright or delay it by hours (e.g. the
+2026-12-29T01:00Z slot fired at 03:32:52Z). A sliding age window such as "20h
+since the last release" then skips the delayed run whenever an earlier build
+from the previous UTC day is still young, leaving that UTC day with no release.
 
-This gate compares payload identity (producer sidecar sha256) against the last
-published `auto-*` release instead of calendar dates:
+This gate combines a per-UTC-day guarantee with payload identity checks:
 
   * non-schedule triggers always build;
-  * if any producer payload sha256 differs from the last published lock, build;
-  * if the payloads are unchanged but the last release is older than
-    --max-age-hours (default 20h), build so a daily release still goes out;
-  * if every producer sha256 matches a release published within max-age-hours,
-    skip without burning a full APK build;
-  * on any lookup failure (missing sidecar, API error), build conservatively.
+  * if no non-draft `auto-<today UTC>-*` release exists yet today, build;
+  * once today's release exists, build only if any producer payload sha256
+    differs from the last published `auto-*` lock (so same-day producer
+    refreshes are still picked up without republishing identical payloads);
+  * on any lookup failure (missing lock, missing sidecar, API error), build
+    conservatively.
 """
 
 from __future__ import annotations
@@ -93,10 +91,18 @@ def last_release(repository: str, api=gh_api, download=gh_api_bytes) -> tuple[di
     return latest, lock
 
 
+def has_today_release(repository: str, today_utc: str, api=gh_api) -> bool:
+    releases = api(f"repos/{repository}/releases?per_page=40")
+    prefix = f"auto-{today_utc}-"
+    return any(
+        not r.get("draft") and str(r.get("tag_name", "")).startswith(prefix)
+        for r in releases
+    )
+
+
 def decide(
     event_name: str,
     repository: str,
-    max_age_hours: float = 20.0,
     now: datetime | None = None,
     api=gh_api,
     download=gh_api_bytes,
@@ -105,6 +111,13 @@ def decide(
     if event_name != "schedule":
         return True, f"{event_name} trigger - building"
 
+    today_utc = now.strftime("%Y%m%d")
+    try:
+        if not has_today_release(repository, today_utc, api=api):
+            return True, f"no release published on {today_utc} (UTC) yet - building daily release"
+    except Exception as exc:  # noqa: BLE001
+        return True, f"could not check today's releases ({exc}) - building conservatively"
+
     try:
         latest, lock = last_release(repository, api=api, download=download)
     except Exception as exc:  # noqa: BLE001
@@ -112,9 +125,6 @@ def decide(
 
     if not lock or not latest.get("published_at"):
         return True, "no previous auto release lock found - building"
-
-    published_at = parse_time(latest["published_at"])
-    age_hours = (now - published_at).total_seconds() / 3600.0
 
     try:
         current = producer_digests(api=api, download=download)
@@ -135,22 +145,18 @@ def decide(
         return True, f"producer payload changed for {', '.join(sorted(changed))} - building"
     if missing:
         return True, f"previous lock lacks entries for {', '.join(sorted(missing))} - building"
-    if age_hours >= max_age_hours:
-        return True, f"payloads unchanged but last release ({latest['tag_name']}) is {age_hours:.1f}h old (>= {max_age_hours:g}h) - building daily release"
-    return False, f"all producer payloads already shipped in {latest['tag_name']} ({age_hours:.1f}h ago) - skipping"
+    return False, f"release for {today_utc} already published and all producer payloads match {latest['tag_name']} - skipping"
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "250965249/GhostSam"))
     ap.add_argument("--event-name", default=os.environ.get("GITHUB_EVENT_NAME", "schedule"))
-    ap.add_argument("--max-age-hours", type=float, default=20.0)
     ap.add_argument("--github-output", type=Path, default=None)
     args = ap.parse_args(argv)
 
-    run, reason = decide(args.event_name, args.repository, args.max_age_hours)
-    level = "notice" if run else "notice"
-    print(f"::{level}::{reason}")
+    run, reason = decide(args.event_name, args.repository)
+    print(f"::notice::{reason}")
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as fh:
             fh.write(f"run={'true' if run else 'false'}\n")

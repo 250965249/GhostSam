@@ -18,18 +18,19 @@ class ShouldBuildTests(unittest.TestCase):
         self.sha = {v: f"{i:064x}" for i, v in enumerate(VARIANTS, start=1)}
         self.prev_digests = dict(self.sha)
         self.published_at = (self.now - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.tags = ["latest-auto", "auto-20261228-0057", "auto-draft"]
 
     def api(self, path: str):
         if "/releases?per_page=" in path:
             return [
                 {
-                    "tag_name": "latest-auto",
+                    "tag_name": self.tags[0],
                     "draft": False,
                     "published_at": self.published_at,
                     "assets": [],
                 },
                 {
-                    "tag_name": "auto-20261228-0057",
+                    "tag_name": self.tags[1],
                     "draft": False,
                     "published_at": self.published_at,
                     "assets": [{"id": 1, "name": "payloads.lock.json"}],
@@ -58,18 +59,34 @@ class ShouldBuildTests(unittest.TestCase):
         raise AssertionError(f"unexpected download path {path}")
 
     def run_decide(self, event="schedule"):
-        return decide(event, "250965249/GhostSam", max_age_hours=20.0, now=self.now, api=self.api, download=self.download)
+        return decide(event, "250965249/GhostSam", now=self.now, api=self.api, download=self.download)
 
     def test_manual_trigger_always_builds(self):
         run, _ = self.run_decide("workflow_dispatch")
         self.assertTrue(run)
 
-    def test_unchanged_recent_release_is_skipped_even_across_midnight(self):
-        # Old UTC-date gate would build after 00:00 UTC; ours skips because payloads are unchanged.
-        self.published_at = "2026-12-28T06:00:00Z"  # 18.5h before 2026-12-29T00:30Z (< 20h)
-        self.now = datetime(2026, 12, 29, 0, 30, 0, tzinfo=timezone.utc)
+    def test_yesterday_release_13h_ago_still_builds_today(self):
+        # Reproduces 2026-12-29T03:32:52Z: last release auto-20261228-1404 was 13.5h ago (< 20h).
+        self.tags[1] = "auto-20261228-1404"
+        self.published_at = "2026-12-28T14:05:14Z"
+        self.now = datetime(2026, 12, 29, 3, 32, 52, tzinfo=timezone.utc)
+        run, reason = self.run_decide("schedule")
+        self.assertTrue(run, reason)
+        self.assertIn("20261229", reason)
+
+    def test_today_release_with_unchanged_payloads_is_skipped(self):
+        self.tags[1] = "auto-20261229-0120"
+        self.published_at = "2026-12-29T01:20:00Z"
+        self.now = datetime(2026, 12, 29, 5, 30, 0, tzinfo=timezone.utc)
         run, reason = self.run_decide("schedule")
         self.assertFalse(run, reason)
+        self.assertIn("20261229", reason)
+
+    def test_draft_release_today_does_not_count(self):
+        self.tags[2] = "auto-20261229-0100"
+        self.now = datetime(2026, 12, 29, 3, 0, 0, tzinfo=timezone.utc)
+        run, reason = self.run_decide("schedule")
+        self.assertTrue(run, reason)
 
     def test_changed_producer_payload_builds_on_same_utc_day(self):
         self.now = datetime(2026, 12, 28, 8, 0, 0, tzinfo=timezone.utc)
@@ -79,11 +96,14 @@ class ShouldBuildTests(unittest.TestCase):
         self.assertTrue(run)
         self.assertIn("next", reason)
 
-    def test_unchanged_payloads_still_build_daily_once_20h_old(self):
-        self.published_at = (self.now - timedelta(hours=21)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    def test_changed_producer_payload_builds_even_after_today_release(self):
+        self.tags[1] = "auto-20261229-0120"
+        self.published_at = "2026-12-29T01:20:00Z"
+        self.now = datetime(2026, 12, 29, 9, 0, 0, tzinfo=timezone.utc)
+        self.sha["default"] = "e" * 64
         run, reason = self.run_decide("schedule")
         self.assertTrue(run)
-        self.assertIn("daily release", reason)
+        self.assertIn("default", reason)
 
     def test_api_failure_builds_conservatively(self):
         def broken(path):

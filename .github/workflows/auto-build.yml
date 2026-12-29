@@ -12,10 +12,10 @@ on:
   # GitHub's scheduler for this account is unreliable: the producers' 18:00 UTC
   # slot actually fires around 22:30 UTC, and GhostRun's 21:00 UTC slot was
   # skipped outright on 2026-11-06 with no run entry at all. Fire three times a
-  # day; the `gate` job (tools/should_build.py) skips an extra attempt only when
-  # the current producer payload sha256s were already shipped in a release
-  # published within the last 20 hours. A new producer build on the same day
-  # is therefore still picked up by the catch-up runs.
+  # day; the `gate` job (tools/should_build.py) always builds if no release has
+  # been published on the current UTC date yet (so a delayed cron still ships
+  # today's release), and once today's release exists it only skips when the
+  # current producer payload sha256s already match the latest published lock.
   schedule:
     - cron: "0 21 * * *"   # 05:00 Asia/Shanghai
     - cron: "0 1 * * *"    # 09:00 Asia/Shanghai (catch-up)
@@ -68,7 +68,6 @@ jobs:
           python3 tools/should_build.py \
             --repository "$GITHUB_REPOSITORY" \
             --event-name "${{ github.event_name }}" \
-            --max-age-hours 20 \
             --github-output "$GITHUB_OUTPUT"
 
   sync:
